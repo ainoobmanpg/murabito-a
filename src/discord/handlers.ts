@@ -18,6 +18,7 @@ import type { BotConfig } from "../config";
 import { CUSTOM_IDS, parseNumericSuffix } from "../customIds";
 import {
   isFinalApplicationStatus,
+  normalizeAvailabilityDate,
   normalizeOptionalText,
   normalizeRecommendation,
   normalizeRequiredText,
@@ -189,9 +190,9 @@ async function handleProfileSubmit(context: HandlerContext, interaction: ModalSu
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const serverName = normalizeRequiredText(interaction.fields.getTextInputValue("serverName"));
-  const availability = normalizeRequiredText(interaction.fields.getTextInputValue("availability"));
+  const availability = normalizeAvailabilityDate(interaction.fields.getTextInputValue("availability"));
   if (!serverName || !availability) {
-    await interaction.editReply("名前と面談希望日程は、空白だけではなく内容を入力してください。");
+    await interaction.editReply("名前は空白以外で、面談希望日程は YYYYMMDD 形式の実在する日付で入力してください。例: 20260510");
     return;
   }
 

@@ -106,10 +106,12 @@ export function buildProfileModal(appName: string): ModalBuilder {
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("availability")
-          .setLabel("面談希望日程")
+          .setLabel("面談希望日程 (YYYYMMDD)")
+          .setPlaceholder("例: 20260510")
           .setRequired(true)
-          .setMaxLength(1000)
-          .setStyle(TextInputStyle.Paragraph),
+          .setMinLength(8)
+          .setMaxLength(8)
+          .setStyle(TextInputStyle.Short),
       ),
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()

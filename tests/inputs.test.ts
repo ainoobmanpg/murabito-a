@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeOptionalText, normalizeRecommendation, normalizeRequiredText } from "../src/domain/inputs";
+import {
+  normalizeAvailabilityDate,
+  normalizeOptionalText,
+  normalizeRecommendation,
+  normalizeRequiredText,
+} from "../src/domain/inputs";
 
 describe("input normalization", () => {
   it("rejects blank required text after normalization", () => {
@@ -21,5 +26,16 @@ describe("input normalization", () => {
 
   it("rejects unknown recommendation values", () => {
     expect(normalizeRecommendation("maybe")).toBeNull();
+  });
+
+  it("accepts valid YYYYMMDD availability dates", () => {
+    expect(normalizeAvailabilityDate("20260510")).toBe("20260510");
+    expect(normalizeAvailabilityDate("２０２６０５１０")).toBe("20260510");
+  });
+
+  it("rejects invalid availability dates", () => {
+    expect(normalizeAvailabilityDate("2026-05-10")).toBeNull();
+    expect(normalizeAvailabilityDate("20260230")).toBeNull();
+    expect(normalizeAvailabilityDate("20261301")).toBeNull();
   });
 });

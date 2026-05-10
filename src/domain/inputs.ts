@@ -39,6 +39,28 @@ export function normalizeOptionalText(value: string | null | undefined): string 
   return normalizeRequiredText(value);
 }
 
+export function normalizeAvailabilityDate(value: string): string | null {
+  const normalized = value.normalize("NFKC").trim();
+  if (!/^\d{8}$/.test(normalized)) {
+    return null;
+  }
+
+  const year = Number(normalized.slice(0, 4));
+  const month = Number(normalized.slice(4, 6));
+  const day = Number(normalized.slice(6, 8));
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return normalized;
+}
+
 export function normalizeRecommendation(value: string): Recommendation | null {
   const normalized = value.normalize("NFKC").trim().toLowerCase();
   return RECOMMENDATION_ALIASES.get(normalized) ?? null;
