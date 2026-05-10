@@ -192,7 +192,9 @@ async function handleProfileSubmit(context: HandlerContext, interaction: ModalSu
   const serverName = normalizeRequiredText(interaction.fields.getTextInputValue("serverName"));
   const availability = normalizeAvailabilityDate(interaction.fields.getTextInputValue("availability"));
   if (!serverName || !availability) {
-    await interaction.editReply("名前は空白以外で、面談希望日程は YYYYMMDD 形式の実在する日付で入力してください。例: 20260510");
+    await interaction.editReply(
+      "名前は空白以外で、面談希望日程は日付として入力してください。例: 2026/09/02、2026年9月2日、9月2日",
+    );
     return;
   }
 

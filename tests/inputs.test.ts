@@ -28,14 +28,22 @@ describe("input normalization", () => {
     expect(normalizeRecommendation("maybe")).toBeNull();
   });
 
-  it("accepts valid YYYYMMDD availability dates", () => {
-    expect(normalizeAvailabilityDate("20260510")).toBe("20260510");
-    expect(normalizeAvailabilityDate("２０２６０５１０")).toBe("20260510");
+  it("accepts common Japanese availability date formats", () => {
+    const baseDate = new Date(2026, 4, 10);
+
+    expect(normalizeAvailabilityDate("20260510", baseDate)).toBe("2026/05/10");
+    expect(normalizeAvailabilityDate("２０２６０５１０", baseDate)).toBe("2026/05/10");
+    expect(normalizeAvailabilityDate("2026/9/2", baseDate)).toBe("2026/09/02");
+    expect(normalizeAvailabilityDate("2026-09-02", baseDate)).toBe("2026/09/02");
+    expect(normalizeAvailabilityDate("2026.9.2", baseDate)).toBe("2026/09/02");
+    expect(normalizeAvailabilityDate("2026年9月2日", baseDate)).toBe("2026/09/02");
+    expect(normalizeAvailabilityDate("9月2日", baseDate)).toBe("2026/09/02");
+    expect(normalizeAvailabilityDate("5月1日", baseDate)).toBe("2027/05/01");
   });
 
   it("rejects invalid availability dates", () => {
-    expect(normalizeAvailabilityDate("2026-05-10")).toBeNull();
     expect(normalizeAvailabilityDate("20260230")).toBeNull();
     expect(normalizeAvailabilityDate("20261301")).toBeNull();
+    expect(normalizeAvailabilityDate("来週の日曜")).toBeNull();
   });
 });

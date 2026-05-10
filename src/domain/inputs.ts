@@ -22,6 +22,19 @@ const RECOMMENDATION_ALIASES = new Map<string, Recommendation>([
   ["consult", "要相談"],
 ]);
 
+function formatDate(year: number, month: number, day: number): string | null {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return `${String(year).padStart(4, "0")}/${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
+}
+
 export function isFinalApplicationStatus(status: Application["status"]): boolean {
   return status === "passed" || status === "rejected";
 }
@@ -39,26 +52,34 @@ export function normalizeOptionalText(value: string | null | undefined): string 
   return normalizeRequiredText(value);
 }
 
-export function normalizeAvailabilityDate(value: string): string | null {
+export function normalizeAvailabilityDate(value: string, baseDate = new Date()): string | null {
   const normalized = value.normalize("NFKC").trim();
-  if (!/^\d{8}$/.test(normalized)) {
+
+  const fullDateMatch =
+    normalized.match(/^(\d{4})(\d{2})(\d{2})$/) ??
+    normalized.match(/^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/) ??
+    normalized.match(/^(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日?$/);
+  if (fullDateMatch) {
+    return formatDate(Number(fullDateMatch[1]), Number(fullDateMatch[2]), Number(fullDateMatch[3]));
+  }
+
+  const partialDateMatch =
+    normalized.match(/^(\d{1,2})[\/.\-](\d{1,2})$/) ??
+    normalized.match(/^(\d{1,2})月\s*(\d{1,2})日?$/);
+  if (!partialDateMatch) {
     return null;
   }
 
-  const year = Number(normalized.slice(0, 4));
-  const month = Number(normalized.slice(4, 6));
-  const day = Number(normalized.slice(6, 8));
-  const date = new Date(Date.UTC(year, month - 1, day));
-
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
+  const month = Number(partialDateMatch[1]);
+  const day = Number(partialDateMatch[2]);
+  const currentYear = baseDate.getFullYear();
+  const thisYear = formatDate(currentYear, month, day);
+  if (!thisYear) {
     return null;
   }
 
-  return normalized;
+  const today = formatDate(baseDate.getFullYear(), baseDate.getMonth() + 1, baseDate.getDate());
+  return today && thisYear < today ? formatDate(currentYear + 1, month, day) : thisYear;
 }
 
 export function normalizeRecommendation(value: string): Recommendation | null {
