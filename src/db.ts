@@ -83,6 +83,12 @@ export interface RecordDecisionResult {
   interviewReport: InterviewReport;
 }
 
+export interface ResetApplicationForTestResult {
+  application: Application;
+  deletedDecisionCount: number;
+  deletedInterviewReportCount: number;
+}
+
 function mapApplication(row: ApplicationRow): Application {
   return {
     id: row.id,
@@ -486,6 +492,40 @@ export class ApplicationRepository {
         decisionRecord,
         interviewReport: report,
         application: this.requireApplication(application.id),
+      };
+    })();
+  }
+
+  public resetLatestApplicationForTest(discordUserId: string): ResetApplicationForTestResult | null {
+    return this.db.transaction(() => {
+      const application = this.listApplicationsForUser(discordUserId)[0];
+      if (!application) {
+        return null;
+      }
+
+      const decisionResult = this.db
+        .prepare("DELETE FROM decisions WHERE application_id = ?")
+        .run(application.id);
+      const reportResult = this.db
+        .prepare("DELETE FROM interview_reports WHERE application_id = ?")
+        .run(application.id);
+
+      this.db
+        .prepare(
+          `
+            UPDATE applications
+            SET status = 'profile_submitted',
+                decided_at = NULL,
+                updated_at = ${SQL_NOW}
+            WHERE id = ?
+          `,
+        )
+        .run(application.id);
+
+      return {
+        application: this.requireApplication(application.id),
+        deletedDecisionCount: decisionResult.changes,
+        deletedInterviewReportCount: reportResult.changes,
       };
     })();
   }

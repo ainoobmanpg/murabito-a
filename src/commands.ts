@@ -13,6 +13,12 @@ export const commandBuilders = [
     .addUserOption((option) =>
       option.setName("user").setDescription("確認したい応募者").setRequired(true),
     ),
+  new SlashCommandBuilder()
+    .setName("test-reset-application")
+    .setDescription("テスト用: 指定ユーザーの最新応募を面接前の状態に戻します。")
+    .addUserOption((option) =>
+      option.setName("user").setDescription("リセットしたい応募者").setRequired(true),
+    ),
 ];
 
 export const commandData = commandBuilders.map((command) => command.toJSON());

@@ -118,6 +118,27 @@ async function handleCommand(context: HandlerContext, interaction: ChatInputComm
       return;
     }
 
+    case "test-reset-application": {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const user = interaction.options.getUser("user", true);
+      const result = context.repository.resetLatestApplicationForTest(user.id);
+      if (!result) {
+        await interaction.editReply("このユーザーの応募データは見つかりませんでした。");
+        return;
+      }
+
+      await updateForumThreadForApplication(context, result.application);
+      await interaction.editReply(
+        [
+          `<@${user.id}> の最新応募を面接前の状態に戻しました。`,
+          `Application ID: ${result.application.id}`,
+          `削除した面接記録: ${result.deletedInterviewReportCount}`,
+          `削除した合否記録: ${result.deletedDecisionCount}`,
+        ].join("\n"),
+      );
+      return;
+    }
+
     default:
       await interaction.reply({ content: "未対応のコマンドです。", flags: MessageFlags.Ephemeral });
   }

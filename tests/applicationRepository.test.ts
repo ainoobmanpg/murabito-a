@@ -227,4 +227,44 @@ describe("ApplicationRepository", () => {
     expect(latest?.actorUserId).toBe("staff-2");
     expect(latest?.manualNote).toBe("Already had the role.");
   });
+
+  it("resets the latest application to pre-interview state for tests", () => {
+    const profile = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    const report = repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-1",
+      recommendation: "合格寄り",
+      memo: "Looks good.",
+      extraNote: null,
+      logChannelId: "222222222222222222",
+      logMessageId: "333333333333333333",
+    });
+    repository.recordDecision({
+      interviewReportId: report.id,
+      decision: "passed",
+      actorUserId: "staff-1",
+      reason: "Approved.",
+      interviewLogLink: "https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333",
+      roleAction: "no_role_change",
+      manualNote: null,
+    });
+
+    const reset = repository.resetLatestApplicationForTest("user-1");
+
+    expect(reset?.application.id).toBe(profile.application.id);
+    expect(reset?.application.status).toBe("profile_submitted");
+    expect(reset?.application.decidedAt).toBeNull();
+    expect(reset?.deletedInterviewReportCount).toBe(1);
+    expect(reset?.deletedDecisionCount).toBe(1);
+    expect(repository.getLatestDecisionForApplication(profile.application.id)).toBeNull();
+    expect(repository.getInterviewReportByLog("222222222222222222", "333333333333333333")).toBeNull();
+  });
+
+  it("returns null when resetting a user without applications", () => {
+    expect(repository.resetLatestApplicationForTest("missing-user")).toBeNull();
+  });
 });

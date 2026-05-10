@@ -167,6 +167,7 @@ npm run deploy-commands
 - `/setup-profile-panel`
 - `/setup-decision-panel`
 - `/application-find user:@user`
+- `/test-reset-application user:@user`
 
 ## 起動
 
@@ -198,6 +199,8 @@ TEST_SKIP_ACCEPTED_ROLE=true
 
 この2つはテスト用です。人が多いサーバーや本番運用では `false` に戻してください。
 
+同じ応募者で何度も動作確認したい場合は、`/test-reset-application user:@user` を使うと、指定ユーザーの最新応募を面接前の状態に戻せます。DB上の面接記録と合否記録を削除し、フォーラムタグを `未面接` に戻します。Discordに投稿済みの面接ログメッセージ自体は削除しません。
+
 ## 主なコマンド
 
 `/setup-profile-panel`
@@ -211,6 +214,10 @@ TEST_SKIP_ACCEPTED_ROLE=true
 `/application-find user:@user`
 
 指定したユーザーの応募履歴を確認します。
+
+`/test-reset-application user:@user`
+
+テスト用です。指定したユーザーの最新応募から面接記録と合否記録を削除し、面接前の状態に戻します。
 
 ## 運用メモ
 
