@@ -1,0 +1,544 @@
+import Database from "better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+import type {
+  Application,
+  ApplicationStatus,
+  Decision,
+  DecisionRecord,
+  InterviewReport,
+  InterviewReportWithApplication,
+  ProfileInput,
+  Recommendation,
+  RoleAction,
+  UpsertProfileResult,
+} from "./types";
+
+type SqliteDatabase = Database.Database;
+const SQL_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+
+interface ApplicationRow {
+  id: number;
+  discord_user_id: string;
+  cycle_number: number;
+  status: ApplicationStatus;
+  forum_thread_id: string | null;
+  forum_starter_message_id: string | null;
+  server_name: string;
+  availability: string;
+  referrer_or_return: string | null;
+  created_at: string;
+  updated_at: string;
+  decided_at: string | null;
+}
+
+interface InterviewReportRow {
+  id: number;
+  application_id: number;
+  interviewer_user_id: string;
+  recommendation: Recommendation;
+  memo: string;
+  extra_note: string | null;
+  log_channel_id: string;
+  log_message_id: string;
+  created_at: string;
+}
+
+interface DecisionRow {
+  id: number;
+  application_id: number;
+  interview_report_id: number;
+  decision: Decision;
+  actor_user_id: string;
+  reason: string | null;
+  interview_log_link: string;
+  role_action: RoleAction;
+  manual_note: string | null;
+  created_at: string;
+}
+
+export interface AddInterviewReportInput {
+  applicationId: number;
+  interviewerUserId: string;
+  recommendation: Recommendation;
+  memo: string;
+  extraNote: string | null;
+  logChannelId: string;
+  logMessageId: string;
+}
+
+export interface RecordDecisionInput {
+  interviewReportId: number;
+  decision: Decision;
+  actorUserId: string;
+  reason: string | null;
+  interviewLogLink: string;
+  roleAction: RoleAction;
+  manualNote: string | null;
+}
+
+export interface RecordDecisionResult {
+  decisionRecord: DecisionRecord;
+  application: Application;
+  interviewReport: InterviewReport;
+}
+
+function mapApplication(row: ApplicationRow): Application {
+  return {
+    id: row.id,
+    discordUserId: row.discord_user_id,
+    cycleNumber: row.cycle_number,
+    status: row.status,
+    forumThreadId: row.forum_thread_id,
+    forumStarterMessageId: row.forum_starter_message_id,
+    serverName: row.server_name,
+    availability: row.availability,
+    referrerOrReturn: row.referrer_or_return,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    decidedAt: row.decided_at,
+  };
+}
+
+function mapInterviewReport(row: InterviewReportRow): InterviewReport {
+  return {
+    id: row.id,
+    applicationId: row.application_id,
+    interviewerUserId: row.interviewer_user_id,
+    recommendation: row.recommendation,
+    memo: row.memo,
+    extraNote: row.extra_note,
+    logChannelId: row.log_channel_id,
+    logMessageId: row.log_message_id,
+    createdAt: row.created_at,
+  };
+}
+
+function mapDecision(row: DecisionRow): DecisionRecord {
+  return {
+    id: row.id,
+    applicationId: row.application_id,
+    interviewReportId: row.interview_report_id,
+    decision: row.decision,
+    actorUserId: row.actor_user_id,
+    reason: row.reason,
+    interviewLogLink: row.interview_log_link,
+    roleAction: row.role_action,
+    manualNote: row.manual_note,
+    createdAt: row.created_at,
+  };
+}
+
+export function openDatabase(databasePath: string): SqliteDatabase {
+  fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+  const db = new Database(databasePath);
+  db.pragma("foreign_keys = ON");
+  db.pragma("journal_mode = WAL");
+  applySchema(db);
+  return db;
+}
+
+export function openMemoryDatabase(): SqliteDatabase {
+  const db = new Database(":memory:");
+  db.pragma("foreign_keys = ON");
+  applySchema(db);
+  return db;
+}
+
+function applySchema(db: SqliteDatabase): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS applications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      discord_user_id TEXT NOT NULL,
+      cycle_number INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('profile_submitted', 'interviewed', 'pending', 'passed', 'rejected')),
+      forum_thread_id TEXT,
+      forum_starter_message_id TEXT,
+      server_name TEXT NOT NULL,
+      availability TEXT NOT NULL,
+      referrer_or_return TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      decided_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_applications_user_cycle
+      ON applications (discord_user_id, cycle_number DESC, id DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_applications_status
+      ON applications (status);
+
+    CREATE TABLE IF NOT EXISTS profile_revisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+      discord_user_id TEXT NOT NULL,
+      server_name TEXT NOT NULL,
+      availability TEXT NOT NULL,
+      referrer_or_return TEXT,
+      submitted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_profile_revisions_application
+      ON profile_revisions (application_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS interview_reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+      interviewer_user_id TEXT NOT NULL,
+      recommendation TEXT NOT NULL CHECK (recommendation IN ('合格寄り', '不合格寄り', '保留', '要相談')),
+      memo TEXT NOT NULL,
+      extra_note TEXT,
+      log_channel_id TEXT NOT NULL,
+      log_message_id TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      UNIQUE (log_channel_id, log_message_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_interview_reports_application
+      ON interview_reports (application_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS decisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+      interview_report_id INTEGER NOT NULL REFERENCES interview_reports(id) ON DELETE CASCADE,
+      decision TEXT NOT NULL CHECK (decision IN ('passed', 'rejected', 'pending')),
+      actor_user_id TEXT NOT NULL,
+      reason TEXT,
+      interview_log_link TEXT NOT NULL,
+      role_action TEXT NOT NULL CHECK (role_action IN ('accepted_role_added', 'accepted_role_already_present', 'no_role_change', 'role_add_failed')),
+      manual_note TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_decisions_application
+      ON decisions (application_id, id DESC);
+  `);
+}
+
+export class ApplicationRepository {
+  public constructor(private readonly db: SqliteDatabase) {}
+
+  public close(): void {
+    this.db.close();
+  }
+
+  public getApplicationById(applicationId: number): Application | null {
+    const row = this.db
+      .prepare("SELECT * FROM applications WHERE id = ?")
+      .get(applicationId) as ApplicationRow | undefined;
+
+    return row ? mapApplication(row) : null;
+  }
+
+  public findActiveApplication(discordUserId: string): Application | null {
+    const row = this.db
+      .prepare(
+        `
+          SELECT *
+          FROM applications
+          WHERE discord_user_id = ?
+            AND status IN ('profile_submitted', 'interviewed', 'pending')
+          ORDER BY cycle_number DESC, id DESC
+          LIMIT 1
+        `,
+      )
+      .get(discordUserId) as ApplicationRow | undefined;
+
+    return row ? mapApplication(row) : null;
+  }
+
+  public listApplicationsForUser(discordUserId: string): Application[] {
+    const rows = this.db
+      .prepare(
+        `
+          SELECT *
+          FROM applications
+          WHERE discord_user_id = ?
+          ORDER BY cycle_number DESC, id DESC
+        `,
+      )
+      .all(discordUserId) as ApplicationRow[];
+
+    return rows.map(mapApplication);
+  }
+
+  public upsertProfile(discordUserId: string, input: ProfileInput): UpsertProfileResult {
+    return this.db.transaction(() => {
+      const active = this.findActiveApplication(discordUserId);
+      if (active) {
+        this.db
+          .prepare(
+            `
+              UPDATE applications
+              SET server_name = ?,
+                  availability = ?,
+                  referrer_or_return = ?,
+                  updated_at = ${SQL_NOW}
+              WHERE id = ?
+            `,
+          )
+          .run(input.serverName, input.availability, input.referrerOrReturn, active.id);
+
+        this.insertProfileRevision(active.id, discordUserId, input);
+        const application = this.requireApplication(active.id);
+        return { application, isNewApplication: false };
+      }
+
+      const maxCycleRow = this.db
+        .prepare("SELECT MAX(cycle_number) AS max_cycle FROM applications WHERE discord_user_id = ?")
+        .get(discordUserId) as { max_cycle: number | null } | undefined;
+      const cycleNumber = (maxCycleRow?.max_cycle ?? 0) + 1;
+
+      const result = this.db
+        .prepare(
+          `
+            INSERT INTO applications (
+              discord_user_id,
+              cycle_number,
+              status,
+              server_name,
+              availability,
+              referrer_or_return
+            )
+            VALUES (?, ?, 'profile_submitted', ?, ?, ?)
+          `,
+        )
+        .run(discordUserId, cycleNumber, input.serverName, input.availability, input.referrerOrReturn);
+
+      const applicationId = Number(result.lastInsertRowid);
+      this.insertProfileRevision(applicationId, discordUserId, input);
+      const application = this.requireApplication(applicationId);
+
+      return { application, isNewApplication: true };
+    })();
+  }
+
+  public updateForumReference(
+    applicationId: number,
+    forumThreadId: string,
+    forumStarterMessageId: string | null,
+  ): Application {
+    this.db
+      .prepare(
+        `
+          UPDATE applications
+          SET forum_thread_id = ?,
+              forum_starter_message_id = ?,
+              updated_at = ${SQL_NOW}
+          WHERE id = ?
+        `,
+      )
+      .run(forumThreadId, forumStarterMessageId, applicationId);
+
+    return this.requireApplication(applicationId);
+  }
+
+  public addInterviewReport(input: AddInterviewReportInput): InterviewReportWithApplication {
+    return this.db.transaction(() => {
+      const application = this.requireApplication(input.applicationId);
+      if (application.status === "passed" || application.status === "rejected") {
+        throw new Error("Finalized applications cannot receive new interview reports.");
+      }
+
+      const result = this.db
+        .prepare(
+          `
+            INSERT INTO interview_reports (
+              application_id,
+              interviewer_user_id,
+              recommendation,
+              memo,
+              extra_note,
+              log_channel_id,
+              log_message_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `,
+        )
+        .run(
+          input.applicationId,
+          input.interviewerUserId,
+          input.recommendation,
+          input.memo,
+          input.extraNote,
+          input.logChannelId,
+          input.logMessageId,
+        );
+
+      this.db
+        .prepare(
+          `
+            UPDATE applications
+            SET status = 'interviewed',
+                updated_at = ${SQL_NOW}
+            WHERE id = ?
+          `,
+        )
+        .run(input.applicationId);
+
+      const report = this.requireInterviewReport(Number(result.lastInsertRowid));
+      return {
+        ...report,
+        application: this.requireApplication(input.applicationId),
+      };
+    })();
+  }
+
+  public getInterviewReportById(interviewReportId: number): InterviewReportWithApplication | null {
+    const report = this.getInterviewReportOnlyById(interviewReportId);
+    if (!report) {
+      return null;
+    }
+
+    return {
+      ...report,
+      application: this.requireApplication(report.applicationId),
+    };
+  }
+
+  public getInterviewReportByLog(
+    logChannelId: string,
+    logMessageId: string,
+  ): InterviewReportWithApplication | null {
+    const row = this.db
+      .prepare(
+        `
+          SELECT *
+          FROM interview_reports
+          WHERE log_channel_id = ?
+            AND log_message_id = ?
+        `,
+      )
+      .get(logChannelId, logMessageId) as InterviewReportRow | undefined;
+
+    if (!row) {
+      return null;
+    }
+
+    const report = mapInterviewReport(row);
+    return {
+      ...report,
+      application: this.requireApplication(report.applicationId),
+    };
+  }
+
+  public getLatestDecisionForApplication(applicationId: number): DecisionRecord | null {
+    const row = this.db
+      .prepare(
+        `
+          SELECT *
+          FROM decisions
+          WHERE application_id = ?
+          ORDER BY id DESC
+          LIMIT 1
+        `,
+      )
+      .get(applicationId) as DecisionRow | undefined;
+
+    return row ? mapDecision(row) : null;
+  }
+
+  public recordDecision(input: RecordDecisionInput): RecordDecisionResult {
+    return this.db.transaction(() => {
+      const report = this.requireInterviewReport(input.interviewReportId);
+      const application = this.requireApplication(report.applicationId);
+      const result = this.db
+        .prepare(
+          `
+            INSERT INTO decisions (
+              application_id,
+              interview_report_id,
+              decision,
+              actor_user_id,
+              reason,
+              interview_log_link,
+              role_action,
+              manual_note
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          `,
+        )
+        .run(
+          application.id,
+          report.id,
+          input.decision,
+          input.actorUserId,
+          input.reason,
+          input.interviewLogLink,
+          input.roleAction,
+          input.manualNote,
+        );
+
+      this.db
+        .prepare(
+          `
+            UPDATE applications
+            SET status = ?,
+                decided_at = CASE WHEN ? = 'pending' THEN NULL ELSE ${SQL_NOW} END,
+                updated_at = ${SQL_NOW}
+            WHERE id = ?
+          `,
+        )
+        .run(input.decision, input.decision, application.id);
+
+      const decisionRecord = this.requireDecision(Number(result.lastInsertRowid));
+      return {
+        decisionRecord,
+        interviewReport: report,
+        application: this.requireApplication(application.id),
+      };
+    })();
+  }
+
+  private insertProfileRevision(applicationId: number, discordUserId: string, input: ProfileInput): void {
+    this.db
+      .prepare(
+        `
+          INSERT INTO profile_revisions (
+            application_id,
+            discord_user_id,
+            server_name,
+            availability,
+            referrer_or_return
+          )
+          VALUES (?, ?, ?, ?, ?)
+        `,
+      )
+      .run(applicationId, discordUserId, input.serverName, input.availability, input.referrerOrReturn);
+  }
+
+  private requireApplication(applicationId: number): Application {
+    const application = this.getApplicationById(applicationId);
+    if (!application) {
+      throw new Error(`Application not found: ${applicationId}`);
+    }
+
+    return application;
+  }
+
+  private getInterviewReportOnlyById(interviewReportId: number): InterviewReport | null {
+    const row = this.db
+      .prepare("SELECT * FROM interview_reports WHERE id = ?")
+      .get(interviewReportId) as InterviewReportRow | undefined;
+
+    return row ? mapInterviewReport(row) : null;
+  }
+
+  private requireInterviewReport(interviewReportId: number): InterviewReport {
+    const report = this.getInterviewReportOnlyById(interviewReportId);
+    if (!report) {
+      throw new Error(`Interview report not found: ${interviewReportId}`);
+    }
+
+    return report;
+  }
+
+  private requireDecision(decisionId: number): DecisionRecord {
+    const row = this.db.prepare("SELECT * FROM decisions WHERE id = ?").get(decisionId) as DecisionRow | undefined;
+    if (!row) {
+      throw new Error(`Decision not found: ${decisionId}`);
+    }
+
+    return mapDecision(row);
+  }
+}

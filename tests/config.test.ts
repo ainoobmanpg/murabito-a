@@ -1,0 +1,86 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { loadConfig } from "../src/config";
+
+const ENV_KEYS = [
+  "DISCORD_TOKEN",
+  "CLIENT_ID",
+  "GUILD_ID",
+  "PROFILE_ENTRY_CHANNEL_ID",
+  "SCHEDULE_FORUM_CHANNEL_ID",
+  "INTERVIEW_LOG_CHANNEL_ID",
+  "DECISION_PANEL_CHANNEL_ID",
+  "STAFF_ROLE_IDS",
+  "ACCEPTED_ROLE_ID",
+  "FORUM_TAG_UNINTERVIEWED_ID",
+  "FORUM_TAG_INTERVIEWED_ID",
+  "FORUM_TAG_PASSED_ID",
+  "FORUM_TAG_REJECTED_ID",
+  "FORUM_TAG_PENDING_ID",
+  "DATABASE_PATH",
+] as const;
+
+const originalEnv = { ...process.env };
+
+function resetEnv(): void {
+  for (const key of ENV_KEYS) {
+    delete process.env[key];
+  }
+  Object.assign(process.env, originalEnv);
+}
+
+function setValidEnv(): void {
+  process.env.DISCORD_TOKEN = "token";
+  process.env.CLIENT_ID = "111111111111111111";
+  process.env.GUILD_ID = "222222222222222222";
+  process.env.PROFILE_ENTRY_CHANNEL_ID = "333333333333333333";
+  process.env.SCHEDULE_FORUM_CHANNEL_ID = "444444444444444444";
+  process.env.INTERVIEW_LOG_CHANNEL_ID = "555555555555555555";
+  process.env.DECISION_PANEL_CHANNEL_ID = "666666666666666666";
+  process.env.STAFF_ROLE_IDS = "777777777777777777,888888888888888888";
+  process.env.ACCEPTED_ROLE_ID = "999999999999999999";
+  process.env.FORUM_TAG_UNINTERVIEWED_ID = "111111111111111112";
+  process.env.FORUM_TAG_INTERVIEWED_ID = "111111111111111113";
+  process.env.FORUM_TAG_PASSED_ID = "111111111111111114";
+  process.env.FORUM_TAG_REJECTED_ID = "111111111111111115";
+  process.env.FORUM_TAG_PENDING_ID = "111111111111111116";
+}
+
+describe("loadConfig", () => {
+  afterEach(() => {
+    resetEnv();
+  });
+
+  it("loads a valid configuration", () => {
+    setValidEnv();
+
+    const config = loadConfig();
+
+    expect(config.appName).toBe("村人A");
+    expect(config.guildId).toBe("222222222222222222");
+    expect(config.staffRoleIds).toEqual(["777777777777777777", "888888888888888888"]);
+  });
+
+  it("allows the app name to be changed without code edits", () => {
+    setValidEnv();
+    process.env.APP_NAME = "仮の新名称";
+
+    const config = loadConfig();
+
+    expect(config.appName).toBe("仮の新名称");
+  });
+
+  it("rejects missing required values", () => {
+    for (const key of ENV_KEYS) {
+      delete process.env[key];
+    }
+
+    expect(() => loadConfig()).toThrow("Missing required environment variables");
+  });
+
+  it("rejects invalid Discord IDs", () => {
+    setValidEnv();
+    process.env.GUILD_ID = "not-a-snowflake";
+
+    expect(() => loadConfig()).toThrow("GUILD_ID must be a Discord snowflake ID.");
+  });
+});

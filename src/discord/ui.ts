@@ -1,0 +1,313 @@
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+  type APIEmbedField,
+} from "discord.js";
+import { modalTitle, panelTitle } from "../branding";
+import { CUSTOM_IDS, decisionButtonId, decisionSubmitId, interviewCreateId, interviewSubmitId } from "../customIds";
+import type { Application, Decision, DecisionRecord, InterviewReportWithApplication } from "../types";
+import { RECOMMENDATIONS } from "../types";
+import { truncate } from "../utils/text";
+
+export function statusLabel(status: Application["status"]): string {
+  switch (status) {
+    case "profile_submitted":
+      return "未面接";
+    case "interviewed":
+      return "面接済";
+    case "pending":
+      return "保留";
+    case "passed":
+      return "合格";
+    case "rejected":
+      return "不合格";
+  }
+}
+
+export function decisionLabel(decision: Decision): string {
+  switch (decision) {
+    case "passed":
+      return "合格";
+    case "rejected":
+      return "不合格";
+    case "pending":
+      return "保留";
+  }
+}
+
+function statusColor(status: Application["status"]): number {
+  switch (status) {
+    case "passed":
+      return 0x2ecc71;
+    case "rejected":
+      return 0xe74c3c;
+    case "pending":
+      return 0xf1c40f;
+    case "interviewed":
+      return 0x3498db;
+    case "profile_submitted":
+      return 0x95a5a6;
+  }
+}
+
+function finalApplication(application: Application): boolean {
+  return application.status === "passed" || application.status === "rejected";
+}
+
+export function buildProfilePanelMessage(appName: string) {
+  const embed = new EmbedBuilder()
+    .setTitle(modalTitle(appName, "プロフィール入力"))
+    .setDescription("面談希望の方は、下のボタンからプロフィールと希望日程を入力してください。")
+    .setColor(0x5865f2);
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(CUSTOM_IDS.profileStart)
+      .setLabel("プロフィールを入力")
+      .setStyle(ButtonStyle.Primary),
+  );
+
+  return { embeds: [embed], components: [row] };
+}
+
+export function buildDecisionPanelMessage(appName: string) {
+  const embed = new EmbedBuilder()
+    .setTitle(panelTitle(appName, "合否操作パネル"))
+    .setDescription("面接ログのメッセージリンクを使って、合格・不合格・保留を確定します。")
+    .setColor(0x2b2d31);
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(decisionButtonId("passed")).setLabel("合格").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(decisionButtonId("rejected")).setLabel("不合格").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(decisionButtonId("pending")).setLabel("保留").setStyle(ButtonStyle.Secondary),
+  );
+
+  return { embeds: [embed], components: [row] };
+}
+
+export function buildProfileModal(appName: string): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(CUSTOM_IDS.profileSubmit)
+    .setTitle(panelTitle(appName, "プロフィール入力"))
+    .addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId("serverName")
+          .setLabel("サーバーで使いたい名前")
+          .setRequired(true)
+          .setMaxLength(80)
+          .setStyle(TextInputStyle.Short),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId("availability")
+          .setLabel("面談希望日程")
+          .setRequired(true)
+          .setMaxLength(1000)
+          .setStyle(TextInputStyle.Paragraph),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId("referrerOrReturn")
+          .setLabel("紹介者、または出戻りかどうか")
+          .setRequired(false)
+          .setMaxLength(500)
+          .setStyle(TextInputStyle.Paragraph),
+      ),
+    );
+}
+
+export function buildInterviewModal(applicationId: number, appName: string): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(interviewSubmitId(applicationId))
+    .setTitle(modalTitle(appName, "面接記録"))
+    .addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId("recommendation")
+          .setLabel("推薦")
+          .setPlaceholder(RECOMMENDATIONS.join(" / "))
+          .setRequired(true)
+          .setMaxLength(20)
+          .setStyle(TextInputStyle.Short),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId("memo")
+          .setLabel("面接メモ")
+          .setRequired(true)
+          .setMaxLength(2000)
+          .setStyle(TextInputStyle.Paragraph),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId("extraNote")
+          .setLabel("補足")
+          .setRequired(false)
+          .setMaxLength(1000)
+          .setStyle(TextInputStyle.Paragraph),
+      ),
+    );
+}
+
+export function buildDecisionModal(decision: Decision, appName: string): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(decisionSubmitId(decision))
+    .setTitle(modalTitle(appName, `${decisionLabel(decision)} 操作`))
+    .addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId("messageLink")
+          .setLabel("面接ログのメッセージリンク")
+          .setRequired(true)
+          .setMaxLength(200)
+          .setStyle(TextInputStyle.Short),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId("reason")
+          .setLabel("理由・メモ")
+          .setRequired(false)
+          .setMaxLength(1000)
+          .setStyle(TextInputStyle.Paragraph),
+      ),
+    );
+}
+
+export function buildForumStarterMessage(application: Application) {
+  const fields: APIEmbedField[] = [
+    { name: "応募者", value: `<@${application.discordUserId}>`, inline: true },
+    { name: "応募サイクル", value: String(application.cycleNumber), inline: true },
+    { name: "状態", value: statusLabel(application.status), inline: true },
+    { name: "サーバーで使いたい名前", value: truncate(application.serverName, 1024), inline: false },
+    { name: "面談希望日程", value: truncate(application.availability, 1024), inline: false },
+  ];
+
+  if (application.referrerOrReturn) {
+    fields.push({
+      name: "紹介者・出戻り情報",
+      value: truncate(application.referrerOrReturn, 1024),
+      inline: false,
+    });
+  }
+
+  const embed = new EmbedBuilder()
+    .setTitle(`応募プロフィール: ${application.serverName}`)
+    .setColor(statusColor(application.status))
+    .addFields(fields)
+    .setFooter({ text: `Application ID: ${application.id}` })
+    .setTimestamp(new Date(application.updatedAt));
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(interviewCreateId(application.id))
+      .setLabel("面接記録を作成")
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(finalApplication(application)),
+  );
+
+  return { embeds: [embed], components: [row] };
+}
+
+export function buildInterviewLogMessage(
+  report: InterviewReportWithApplication,
+  guildId: string,
+  latestDecision: DecisionRecord | null = null,
+) {
+  const application = report.application;
+  const forumLink = application.forumThreadId
+    ? `https://discord.com/channels/${guildId}/${application.forumThreadId}`
+    : null;
+
+  const fields: APIEmbedField[] = [
+    { name: "応募者", value: `<@${application.discordUserId}>`, inline: true },
+    { name: "面接官", value: `<@${report.interviewerUserId}>`, inline: true },
+    { name: "推薦", value: report.recommendation, inline: true },
+    { name: "現在の状態", value: statusLabel(application.status), inline: true },
+    { name: "サーバーで使いたい名前", value: truncate(application.serverName, 1024), inline: false },
+    { name: "面談希望日程", value: truncate(application.availability, 1024), inline: false },
+    { name: "面接メモ", value: truncate(report.memo, 1024), inline: false },
+  ];
+
+  if (application.referrerOrReturn) {
+    fields.push({
+      name: "紹介者・出戻り情報",
+      value: truncate(application.referrerOrReturn, 1024),
+      inline: false,
+    });
+  }
+
+  if (report.extraNote) {
+    fields.push({ name: "補足", value: truncate(report.extraNote, 1024), inline: false });
+  }
+
+  if (forumLink) {
+    fields.push({ name: "フォーラム投稿", value: forumLink, inline: false });
+  }
+
+  if (latestDecision) {
+    fields.push({
+      name: "最新の合否操作",
+      value: [
+        `結果: ${decisionLabel(latestDecision.decision)}`,
+        `操作: <@${latestDecision.actorUserId}>`,
+        latestDecision.reason ? `理由: ${truncate(latestDecision.reason, 600)}` : null,
+        latestDecision.manualNote ? `注意: ${truncate(latestDecision.manualNote, 600)}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      inline: false,
+    });
+  }
+
+  const embed = new EmbedBuilder()
+    .setTitle(`面接ログ: ${application.serverName}`)
+    .setColor(statusColor(application.status))
+    .addFields(fields)
+    .setFooter({ text: `Interview Report ID: ${report.id} / Application ID: ${application.id}` })
+    .setTimestamp(new Date(report.createdAt));
+
+  return { embeds: [embed] };
+}
+
+export function buildApplicationFindMessage(applications: Application[], guildId: string) {
+  if (applications.length === 0) {
+    return {
+      embeds: [
+        new EmbedBuilder()
+          .setTitle("応募履歴")
+          .setDescription("このユーザーの応募履歴は見つかりませんでした。")
+          .setColor(0x95a5a6),
+      ],
+    };
+  }
+
+  const description = applications
+    .slice(0, 10)
+    .map((application) => {
+      const thread = application.forumThreadId
+        ? `https://discord.com/channels/${guildId}/${application.forumThreadId}`
+        : "未作成";
+      return [
+        `#${application.cycleNumber} / ${statusLabel(application.status)}`,
+        `名前: ${application.serverName}`,
+        `希望: ${truncate(application.availability, 120)}`,
+        `フォーラム: ${thread}`,
+      ].join("\n");
+    })
+    .join("\n\n");
+
+  return {
+    embeds: [
+      new EmbedBuilder()
+        .setTitle("応募履歴")
+        .setDescription(description)
+        .setColor(0x5865f2),
+    ],
+  };
+}

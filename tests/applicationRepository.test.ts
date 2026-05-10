@@ -1,0 +1,230 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type Database from "better-sqlite3";
+import { ApplicationRepository, openMemoryDatabase } from "../src/db";
+
+describe("ApplicationRepository", () => {
+  let db: Database.Database;
+  let repository: ApplicationRepository;
+
+  beforeEach(() => {
+    db = openMemoryDatabase();
+    repository = new ApplicationRepository(db);
+  });
+
+  afterEach(() => {
+    repository.close();
+  });
+
+  it("creates a first application and stores profile revisions", () => {
+    const result = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday night",
+      referrerOrReturn: "Bob",
+    });
+
+    expect(result.isNewApplication).toBe(true);
+    expect(result.application.cycleNumber).toBe(1);
+    expect(result.application.status).toBe("profile_submitted");
+
+    const count = db
+      .prepare("SELECT COUNT(*) AS count FROM profile_revisions WHERE application_id = ?")
+      .get(result.application.id) as { count: number };
+    expect(count.count).toBe(1);
+  });
+
+  it("updates an active application instead of creating a new cycle", () => {
+    const first = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    const second = repository.upsertProfile("user-1", {
+      serverName: "Alice2",
+      availability: "Tuesday",
+      referrerOrReturn: "returning",
+    });
+
+    expect(second.isNewApplication).toBe(false);
+    expect(second.application.id).toBe(first.application.id);
+    expect(second.application.cycleNumber).toBe(1);
+    expect(second.application.serverName).toBe("Alice2");
+
+    const count = db
+      .prepare("SELECT COUNT(*) AS count FROM profile_revisions WHERE application_id = ?")
+      .get(first.application.id) as { count: number };
+    expect(count.count).toBe(2);
+  });
+
+  it("keeps pending applications active for profile resubmission", () => {
+    const profile = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    const report = repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-1",
+      recommendation: "保留",
+      memo: "Need another talk.",
+      extraNote: null,
+      logChannelId: "log-channel",
+      logMessageId: "message-1",
+    });
+    repository.recordDecision({
+      interviewReportId: report.id,
+      decision: "pending",
+      actorUserId: "staff-1",
+      reason: "Need more info.",
+      interviewLogLink: "https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333",
+      roleAction: "no_role_change",
+      manualNote: null,
+    });
+
+    const resubmitted = repository.upsertProfile("user-1", {
+      serverName: "Alice pending",
+      availability: "Wednesday",
+      referrerOrReturn: null,
+    });
+
+    expect(resubmitted.isNewApplication).toBe(false);
+    expect(resubmitted.application.id).toBe(profile.application.id);
+    expect(resubmitted.application.status).toBe("pending");
+  });
+
+  it("creates a new cycle after a final decision", () => {
+    const profile = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    const report = repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-1",
+      recommendation: "不合格寄り",
+      memo: "Not ready.",
+      extraNote: null,
+      logChannelId: "log-channel",
+      logMessageId: "message-1",
+    });
+    repository.recordDecision({
+      interviewReportId: report.id,
+      decision: "rejected",
+      actorUserId: "staff-1",
+      reason: null,
+      interviewLogLink: "https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333",
+      roleAction: "no_role_change",
+      manualNote: null,
+    });
+
+    const next = repository.upsertProfile("user-1", {
+      serverName: "Alice again",
+      availability: "Friday",
+      referrerOrReturn: "returning",
+    });
+
+    expect(next.isNewApplication).toBe(true);
+    expect(next.application.cycleNumber).toBe(2);
+    expect(next.application.id).not.toBe(profile.application.id);
+  });
+
+  it("finds an interview report by its log message", () => {
+    const profile = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    const report = repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-1",
+      recommendation: "合格寄り",
+      memo: "Looks good.",
+      extraNote: null,
+      logChannelId: "log-channel",
+      logMessageId: "message-1",
+    });
+
+    const found = repository.getInterviewReportByLog("log-channel", "message-1");
+
+    expect(found?.id).toBe(report.id);
+    expect(found?.application.id).toBe(profile.application.id);
+  });
+
+  it("rejects new interview reports for finalized applications", () => {
+    const profile = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    const report = repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-1",
+      recommendation: "合格寄り",
+      memo: "Looks good.",
+      extraNote: null,
+      logChannelId: "222222222222222222",
+      logMessageId: "333333333333333333",
+    });
+    repository.recordDecision({
+      interviewReportId: report.id,
+      decision: "passed",
+      actorUserId: "staff-1",
+      reason: null,
+      interviewLogLink: "https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333",
+      roleAction: "accepted_role_added",
+      manualNote: null,
+    });
+
+    expect(() =>
+      repository.addInterviewReport({
+        applicationId: profile.application.id,
+        interviewerUserId: "staff-2",
+        recommendation: "要相談",
+        memo: "Should not be saved.",
+        extraNote: null,
+        logChannelId: "222222222222222222",
+        logMessageId: "333333333333333334",
+      }),
+    ).toThrow("Finalized applications cannot receive new interview reports.");
+  });
+
+  it("stores latest decision details", () => {
+    const profile = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    const report = repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-1",
+      recommendation: "合格寄り",
+      memo: "Looks good.",
+      extraNote: null,
+      logChannelId: "222222222222222222",
+      logMessageId: "333333333333333333",
+    });
+    repository.recordDecision({
+      interviewReportId: report.id,
+      decision: "pending",
+      actorUserId: "staff-1",
+      reason: "Need owner check.",
+      interviewLogLink: "https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333",
+      roleAction: "no_role_change",
+      manualNote: null,
+    });
+    repository.recordDecision({
+      interviewReportId: report.id,
+      decision: "passed",
+      actorUserId: "staff-2",
+      reason: "Approved.",
+      interviewLogLink: "https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333",
+      roleAction: "accepted_role_already_present",
+      manualNote: "Already had the role.",
+    });
+
+    const latest = repository.getLatestDecisionForApplication(profile.application.id);
+
+    expect(latest?.decision).toBe("passed");
+    expect(latest?.actorUserId).toBe("staff-2");
+    expect(latest?.manualNote).toBe("Already had the role.");
+  });
+});

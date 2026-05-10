@@ -1,0 +1,18 @@
+import { SlashCommandBuilder } from "discord.js";
+
+export const commandBuilders = [
+  new SlashCommandBuilder()
+    .setName("setup-profile-panel")
+    .setDescription("プロフィール入力パネルを応募者向けチャンネルへ投稿します。"),
+  new SlashCommandBuilder()
+    .setName("setup-decision-panel")
+    .setDescription("合否操作パネルをスタッフ向けチャンネルへ投稿します。"),
+  new SlashCommandBuilder()
+    .setName("application-find")
+    .setDescription("指定ユーザーの応募履歴を確認します。")
+    .addUserOption((option) =>
+      option.setName("user").setDescription("確認したい応募者").setRequired(true),
+    ),
+];
+
+export const commandData = commandBuilders.map((command) => command.toJSON());

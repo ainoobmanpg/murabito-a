@@ -1,0 +1,102 @@
+import "dotenv/config";
+import path from "node:path";
+import { DEFAULT_APP_NAME } from "./branding";
+
+export interface BotConfig {
+  appName: string;
+  discordToken: string;
+  clientId: string;
+  guildId: string;
+  profileEntryChannelId: string;
+  scheduleForumChannelId: string;
+  interviewLogChannelId: string;
+  decisionPanelChannelId: string;
+  staffRoleIds: string[];
+  acceptedRoleId: string;
+  forumTagUninterviewedId: string;
+  forumTagInterviewedId: string;
+  forumTagPassedId: string;
+  forumTagRejectedId: string;
+  forumTagPendingId: string;
+  databasePath: string;
+}
+
+const REQUIRED_ENV = [
+  "DISCORD_TOKEN",
+  "CLIENT_ID",
+  "GUILD_ID",
+  "PROFILE_ENTRY_CHANNEL_ID",
+  "SCHEDULE_FORUM_CHANNEL_ID",
+  "INTERVIEW_LOG_CHANNEL_ID",
+  "DECISION_PANEL_CHANNEL_ID",
+  "STAFF_ROLE_IDS",
+  "ACCEPTED_ROLE_ID",
+  "FORUM_TAG_UNINTERVIEWED_ID",
+  "FORUM_TAG_INTERVIEWED_ID",
+  "FORUM_TAG_PASSED_ID",
+  "FORUM_TAG_REJECTED_ID",
+  "FORUM_TAG_PENDING_ID",
+] as const;
+
+function requireEnv(name: (typeof REQUIRED_ENV)[number]): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+function parseCsvIds(value: string): string[] {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function validateSnowflake(name: string, value: string): void {
+  if (!/^\d{15,25}$/.test(value)) {
+    throw new Error(`${name} must be a Discord snowflake ID.`);
+  }
+}
+
+function requireSnowflake(name: (typeof REQUIRED_ENV)[number]): string {
+  const value = requireEnv(name);
+  validateSnowflake(name, value);
+  return value;
+}
+
+export function loadConfig(): BotConfig {
+  const missing = REQUIRED_ENV.filter((name) => !process.env[name]?.trim());
+  if (missing.length > 0) {
+    throw new Error(`Missing required environment variables: ${missing.join(", ")}`);
+  }
+
+  const staffRoleIds = parseCsvIds(requireEnv("STAFF_ROLE_IDS"));
+  if (staffRoleIds.length === 0) {
+    throw new Error("STAFF_ROLE_IDS must contain at least one role ID.");
+  }
+  for (const roleId of staffRoleIds) {
+    validateSnowflake("STAFF_ROLE_IDS", roleId);
+  }
+
+  return {
+    appName: process.env.APP_NAME?.trim() || DEFAULT_APP_NAME,
+    discordToken: requireEnv("DISCORD_TOKEN"),
+    clientId: requireSnowflake("CLIENT_ID"),
+    guildId: requireSnowflake("GUILD_ID"),
+    profileEntryChannelId: requireSnowflake("PROFILE_ENTRY_CHANNEL_ID"),
+    scheduleForumChannelId: requireSnowflake("SCHEDULE_FORUM_CHANNEL_ID"),
+    interviewLogChannelId: requireSnowflake("INTERVIEW_LOG_CHANNEL_ID"),
+    decisionPanelChannelId: requireSnowflake("DECISION_PANEL_CHANNEL_ID"),
+    staffRoleIds,
+    acceptedRoleId: requireSnowflake("ACCEPTED_ROLE_ID"),
+    forumTagUninterviewedId: requireSnowflake("FORUM_TAG_UNINTERVIEWED_ID"),
+    forumTagInterviewedId: requireSnowflake("FORUM_TAG_INTERVIEWED_ID"),
+    forumTagPassedId: requireSnowflake("FORUM_TAG_PASSED_ID"),
+    forumTagRejectedId: requireSnowflake("FORUM_TAG_REJECTED_ID"),
+    forumTagPendingId: requireSnowflake("FORUM_TAG_PENDING_ID"),
+    databasePath: process.env.DATABASE_PATH?.trim()
+      ? path.resolve(process.env.DATABASE_PATH.trim())
+      : path.resolve("data", "bot.sqlite"),
+  };
+}
