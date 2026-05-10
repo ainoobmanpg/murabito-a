@@ -22,11 +22,13 @@ npm run dev
 `STAFF_ROLE_IDS` はカンマ区切りで複数指定できます。
 `APP_NAME` を変えると、Botが投稿するパネルや入力画面の表示名を変えられます。
 テストサーバーでスタッフロール付与を省略したい場合だけ、`TEST_ALLOW_ALL_STAFF=true` を設定するとスタッフ限定操作を全員が使えます。
+合格ロール付与も省略したい場合は、`TEST_SKIP_ACCEPTED_ROLE=true` を設定します。
 
 ```env
 APP_NAME=村人A
 STAFF_ROLE_IDS=111111111111111111,222222222222222222
 TEST_ALLOW_ALL_STAFF=false
+TEST_SKIP_ACCEPTED_ROLE=false
 ```
 
 Discord側のチャンネル、ロール、フォーラムタグをテスト用にまとめて作る場合は、

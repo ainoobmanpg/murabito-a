@@ -13,6 +13,7 @@ export interface BotConfig {
   decisionPanelChannelId: string;
   staffRoleIds: string[];
   testAllowAllStaff: boolean;
+  testSkipAcceptedRole: boolean;
   acceptedRoleId: string;
   forumTagUninterviewedId: string;
   forumTagInterviewedId: string;
@@ -95,6 +96,7 @@ export function loadConfig(): BotConfig {
     decisionPanelChannelId: requireSnowflake("DECISION_PANEL_CHANNEL_ID"),
     staffRoleIds,
     testAllowAllStaff: parseBoolean(process.env.TEST_ALLOW_ALL_STAFF),
+    testSkipAcceptedRole: parseBoolean(process.env.TEST_SKIP_ACCEPTED_ROLE),
     acceptedRoleId: requireSnowflake("ACCEPTED_ROLE_ID"),
     forumTagUninterviewedId: requireSnowflake("FORUM_TAG_UNINTERVIEWED_ID"),
     forumTagInterviewedId: requireSnowflake("FORUM_TAG_INTERVIEWED_ID"),

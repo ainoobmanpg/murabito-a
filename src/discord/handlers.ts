@@ -316,7 +316,10 @@ async function handleDecisionSubmit(
   let manualNote: string | null = null;
 
   if (decision === "passed") {
-    if (!member) {
+    if (context.config.testSkipAcceptedRole) {
+      roleAction = "no_role_change";
+      manualNote = "テスト設定のため、合格ロール付与は省略しました。";
+    } else if (!member) {
       manualNote = "対象者がサーバー内に見つからないため、合格ロールを付与できませんでした。";
     } else if (member.roles.cache.has(context.config.acceptedRoleId)) {
       roleAction = "accepted_role_already_present";

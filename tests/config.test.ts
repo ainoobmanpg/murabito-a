@@ -11,6 +11,7 @@ const ENV_KEYS = [
   "DECISION_PANEL_CHANNEL_ID",
   "STAFF_ROLE_IDS",
   "TEST_ALLOW_ALL_STAFF",
+  "TEST_SKIP_ACCEPTED_ROLE",
   "ACCEPTED_ROLE_ID",
   "FORUM_TAG_UNINTERVIEWED_ID",
   "FORUM_TAG_INTERVIEWED_ID",
@@ -38,6 +39,8 @@ function setValidEnv(): void {
   process.env.INTERVIEW_LOG_CHANNEL_ID = "555555555555555555";
   process.env.DECISION_PANEL_CHANNEL_ID = "666666666666666666";
   process.env.STAFF_ROLE_IDS = "777777777777777777,888888888888888888";
+  process.env.TEST_ALLOW_ALL_STAFF = "false";
+  process.env.TEST_SKIP_ACCEPTED_ROLE = "false";
   process.env.ACCEPTED_ROLE_ID = "999999999999999999";
   process.env.FORUM_TAG_UNINTERVIEWED_ID = "111111111111111112";
   process.env.FORUM_TAG_INTERVIEWED_ID = "111111111111111113";
@@ -60,15 +63,18 @@ describe("loadConfig", () => {
     expect(config.guildId).toBe("222222222222222222");
     expect(config.staffRoleIds).toEqual(["777777777777777777", "888888888888888888"]);
     expect(config.testAllowAllStaff).toBe(false);
+    expect(config.testSkipAcceptedRole).toBe(false);
   });
 
-  it("allows staff role checks to be bypassed for test servers", () => {
+  it("allows role checks and accepted role assignment to be bypassed for test servers", () => {
     setValidEnv();
     process.env.TEST_ALLOW_ALL_STAFF = "true";
+    process.env.TEST_SKIP_ACCEPTED_ROLE = "true";
 
     const config = loadConfig();
 
     expect(config.testAllowAllStaff).toBe(true);
+    expect(config.testSkipAcceptedRole).toBe(true);
   });
 
   it("allows the app name to be changed without code edits", () => {
