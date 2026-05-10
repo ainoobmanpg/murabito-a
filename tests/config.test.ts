@@ -10,6 +10,7 @@ const ENV_KEYS = [
   "INTERVIEW_LOG_CHANNEL_ID",
   "DECISION_PANEL_CHANNEL_ID",
   "STAFF_ROLE_IDS",
+  "TEST_ALLOW_ALL_STAFF",
   "ACCEPTED_ROLE_ID",
   "FORUM_TAG_UNINTERVIEWED_ID",
   "FORUM_TAG_INTERVIEWED_ID",
@@ -58,6 +59,16 @@ describe("loadConfig", () => {
     expect(config.appName).toBe("村人A");
     expect(config.guildId).toBe("222222222222222222");
     expect(config.staffRoleIds).toEqual(["777777777777777777", "888888888888888888"]);
+    expect(config.testAllowAllStaff).toBe(false);
+  });
+
+  it("allows staff role checks to be bypassed for test servers", () => {
+    setValidEnv();
+    process.env.TEST_ALLOW_ALL_STAFF = "true";
+
+    const config = loadConfig();
+
+    expect(config.testAllowAllStaff).toBe(true);
   });
 
   it("allows the app name to be changed without code edits", () => {

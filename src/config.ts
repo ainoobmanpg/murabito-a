@@ -12,6 +12,7 @@ export interface BotConfig {
   interviewLogChannelId: string;
   decisionPanelChannelId: string;
   staffRoleIds: string[];
+  testAllowAllStaff: boolean;
   acceptedRoleId: string;
   forumTagUninterviewedId: string;
   forumTagInterviewedId: string;
@@ -53,6 +54,10 @@ function parseCsvIds(value: string): string[] {
     .filter(Boolean);
 }
 
+function parseBoolean(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() === "true";
+}
+
 function validateSnowflake(name: string, value: string): void {
   if (!/^\d{15,25}$/.test(value)) {
     throw new Error(`${name} must be a Discord snowflake ID.`);
@@ -89,6 +94,7 @@ export function loadConfig(): BotConfig {
     interviewLogChannelId: requireSnowflake("INTERVIEW_LOG_CHANNEL_ID"),
     decisionPanelChannelId: requireSnowflake("DECISION_PANEL_CHANNEL_ID"),
     staffRoleIds,
+    testAllowAllStaff: parseBoolean(process.env.TEST_ALLOW_ALL_STAFF),
     acceptedRoleId: requireSnowflake("ACCEPTED_ROLE_ID"),
     forumTagUninterviewedId: requireSnowflake("FORUM_TAG_UNINTERVIEWED_ID"),
     forumTagInterviewedId: requireSnowflake("FORUM_TAG_INTERVIEWED_ID"),

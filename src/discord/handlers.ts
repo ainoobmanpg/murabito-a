@@ -453,6 +453,10 @@ async function ensureStaff(
     return false;
   }
 
+  if (context.config.testAllowAllStaff) {
+    return true;
+  }
+
   const member = interaction.member as GuildMember;
   const allowed = context.config.staffRoleIds.some((roleId) => member.roles.cache.has(roleId));
   if (!allowed) {
