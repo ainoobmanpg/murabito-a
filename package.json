@@ -8,6 +8,7 @@
     "dev": "tsx src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
+    "bootstrap-discord": "tsx src/bootstrap-discord.ts",
     "deploy-commands": "tsx src/deploy-commands.ts",
     "preflight": "tsx src/preflight.ts",
     "test": "vitest run tests"
