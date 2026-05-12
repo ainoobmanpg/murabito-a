@@ -16,17 +16,21 @@
 
 このBotは、小規模なサーバーでの応募・面接管理を想定しています。テスト中は簡単に動かせますが、本番運用では次を必ず確認してください。
 
-- Botトークンを一度でも人に見せた場合は、Discord Developer Portalで再生成する
-- `.env` に新しいBotトークンを入れ直す
+- Discord Developer PortalでBotトークンを安全に管理し、一度でも人に見せた場合は再生成する
+- Discord Developer Portalで `SERVER MEMBERS INTENT` を有効化する
+- `CLIENT_ID` にDiscord Application IDを入れてから `npm run deploy-commands` を実行する
 - `TEST_ALLOW_ALL_STAFF=false` にする
 - `TEST_SKIP_ACCEPTED_ROLE=false` にする
 - Discordのロール設定で、Botのロールを合格ロールより上に置く
+- スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルは `@everyone` の閲覧を拒否し、スタッフロールとBotだけに許可する
 - `npm run preflight` を実行し、すべて `OK` になることを確認する
-- SQLite DB、初期値では `./data/bot.sqlite`、を定期的にバックアップする
-- 応募者に「パスワードや住所などの個人情報は入力しない」よう案内する
+- SQLite DB、初期値では `./data/bot.sqlite`、をWAL込みで定期バックアップする
+- 応募者に「パスワード、住所、電話番号、本人確認書類などの個人情報は入力しない」よう案内する
 - サーバー運用する場合は、サービスの状態とログを見られるようにしておく
 
 特に `TEST_ALLOW_ALL_STAFF=true` のままだと、スタッフロールがない人でもスタッフ操作を使えてしまいます。本番では危険なので使わないでください。
+
+詳細な運用手順は [docs/RUNBOOK.md](docs/RUNBOOK.md)、保存データと取り扱いは [SECURITY.md](SECURITY.md)、内部構成は [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) を参照してください。
 
 ## できること
 
@@ -47,7 +51,13 @@
 6. スタッフが `/setup-decision-panel` を実行し、合否操作パネルを出します。
 7. 面接ログのメッセージリンクを使って、合格・不合格・保留を記録します。
 
-## 入力できる日付
+## 入力と再入力の挙動
+
+プロフィール入力項目は次の3つです。
+
+- サーバーで使いたい名前
+- 面談希望日程
+- 紹介者、または出戻りかどうか
 
 面談希望日程は、次のような日本語圏でよく使う表記に対応しています。
 
@@ -61,6 +71,16 @@
 ```
 
 保存時は `2026/09/02` のような `YYYY/MM/DD` 形式にそろえます。年を書かなかった場合は、今日以降なら今年、すでに過ぎていれば来年として扱います。
+
+同じ応募者が再入力した場合、最新の応募状態が `未面接`、`面接済`、`保留` なら既存応募を更新し、プロフィール改訂履歴にも記録します。`合格` または `不合格` の確定後に再入力した場合だけ、新しい応募サイクルを作ります。
+
+面接記録モーダルの入力項目は次の3つです。
+
+- 推薦: `合格寄り`、`不合格寄り`、`保留`、`要相談`
+- 面接メモ
+- 補足
+
+推薦は短縮入力もできます。`合格`、`不合格`、`保留`、`相談` のほか、`pass`、`reject`、`pending`、`consult` なども正規化されます。
 
 ## Discord側で用意するもの
 
@@ -79,6 +99,17 @@
   - `不合格`
   - `保留`
 
+手動で作る場合の権限目安は次の通りです。
+
+| 対象 | @everyone | スタッフロール | Bot |
+| --- | --- | --- | --- |
+| 応募者向けチャンネル | 閲覧可 | 閲覧可 | 閲覧、送信、埋め込み |
+| スタッフ用フォーラム | 閲覧拒否 | 閲覧、送信、公開スレッド作成、スレッド管理、履歴閲覧 | 閲覧、送信、スレッド内送信、公開スレッド作成、スレッド管理、埋め込み、履歴閲覧 |
+| 面接ログチャンネル | 閲覧拒否 | 閲覧、送信、履歴閲覧 | 閲覧、送信、埋め込み、履歴閲覧 |
+| 合否操作チャンネル | 閲覧拒否 | 閲覧、送信、履歴閲覧 | 閲覧、送信、埋め込み |
+
+スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルには応募内容や面接メモが投稿されます。`@everyone` は閲覧拒否にし、スタッフロールとBotのみ許可してください。
+
 ## Bot招待時の設定
 
 Discord Developer PortalのOAuth2 URLジェネレーターで、次を選びます。
@@ -92,6 +123,7 @@ Bot権限:
 
 - チャンネルを表示
 - メッセージを送る
+- スレッドでメッセージを送信
 - リンクを埋め込む
 - メッセージ履歴を読む
 - 公開スレッドを作成
@@ -104,12 +136,14 @@ Botにチャンネルやロールを自動作成させる場合は、追加で�
 
 合格ロールを付ける運用をする場合は、Discordのロール設定でBotのロールを合格ロールより上に置いてください。
 
+Discord Developer Portalでは、Bot設定のPrivileged Gateway Intentsで `SERVER MEMBERS INTENT` を有効化してください。このBotは合格ロール付与やスタッフ判定のためにサーバーメンバー情報を参照します。
+
 ## セットアップ
 
 Node.js 20以上が必要です。
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 ```
 
@@ -119,7 +153,32 @@ Windows PowerShellでは、`cp` の代わりに次でも大丈夫です。
 Copy-Item .env.example .env
 ```
 
-`.env` にDiscordのBotトークン、サーバーID、チャンネルID、ロールID、フォーラムタグIDを入れます。
+`.env` にDiscordのBotトークン、Application ID、サーバーID、チャンネルID、ロールID、フォーラムタグIDを入れます。`CLIENT_ID` はBotユーザーIDではなく、Discord Application IDです。`npm run deploy-commands` の前に必ず設定してください。
+
+## 環境変数
+
+| 変数 | 必須 | 形式 | デフォルト | 説明 |
+| --- | --- | --- | --- | --- |
+| `APP_NAME` | 任意 | 文字列 | `村人A` | パネルやモーダルの表示名 |
+| `DISCORD_TOKEN` | 必須 | Botトークン | なし | 秘密情報。GitHubへ公開しない |
+| `CLIENT_ID` | 必須 | Discord snowflake | なし | Discord Application ID。コマンド登録に使用 |
+| `GUILD_ID` | 必須 | Discord snowflake | なし | 対象サーバーID |
+| `BOOTSTRAP_CATEGORY_ID` | 任意 | Discord snowflake | なし | `bootstrap-discord` で作成先カテゴリを指定 |
+| `PROFILE_ENTRY_CHANNEL_ID` | 必須 | Discord snowflake | なし | 応募者向けパネル投稿先 |
+| `SCHEDULE_FORUM_CHANNEL_ID` | 必須 | Discord snowflake | なし | スタッフ用応募フォーラム |
+| `INTERVIEW_LOG_CHANNEL_ID` | 必須 | Discord snowflake | なし | 面接ログ投稿先 |
+| `DECISION_PANEL_CHANNEL_ID` | 必須 | Discord snowflake | なし | 合否操作パネル投稿先 |
+| `STAFF_ROLE_IDS` | 必須 | CSVのDiscord snowflake | なし | スタッフ判定に使うロールID。例: `111,222` |
+| `TEST_ALLOW_ALL_STAFF` | 任意 | `true` または `false` | `false` | テスト用。`true` だとスタッフロールなしでスタッフ操作可能 |
+| `TEST_SKIP_ACCEPTED_ROLE` | 任意 | `true` または `false` | `false` | テスト用。`true` だと合格ロール付与を省略 |
+| `REGISTER_TEST_COMMANDS` | 任意 | `true` または `false` | `false` | テスト用。`true` だと `/test-reset-application` も登録 |
+| `ACCEPTED_ROLE_ID` | 必須 | Discord snowflake | なし | 合格ロールID。`TEST_SKIP_ACCEPTED_ROLE=true` でも必須 |
+| `FORUM_TAG_UNINTERVIEWED_ID` | 必須 | Discord snowflake | なし | `未面接` タグID |
+| `FORUM_TAG_INTERVIEWED_ID` | 必須 | Discord snowflake | なし | `面接済` タグID |
+| `FORUM_TAG_PASSED_ID` | 必須 | Discord snowflake | なし | `合格` タグID |
+| `FORUM_TAG_REJECTED_ID` | 必須 | Discord snowflake | なし | `不合格` タグID |
+| `FORUM_TAG_PENDING_ID` | 必須 | Discord snowflake | なし | `保留` タグID |
+| `DATABASE_PATH` | 任意 | ファイルパス | `./data/bot.sqlite` | SQLite DB保存先 |
 
 ## Botに初期設定を作らせる
 
@@ -154,6 +213,8 @@ npm run preflight
 
 このチェックでは、チャンネル種別、フォーラムタグ、スタッフロール、合格ロール、Bot権限、ロール順を確認します。`NG` が出た場合は、表示された内容に合わせてDiscord側の設定を直してください。
 
+現在の `preflight` は `ManageRoles`、合格ロールとのロール階層、主要チャンネル権限、フォーラムタグを確認します。ただし、bootstrap時だけ必要な `ManageChannels`、スタッフロール側の閲覧制限、すべてのフォーラム/スレッド継承設定までは完全には保証しません。手動権限表も合わせて確認してください。
+
 ## スラッシュコマンド登録
 
 初回起動前、またはコマンド内容を変えた後に実行します。
@@ -167,7 +228,10 @@ npm run deploy-commands
 - `/setup-profile-panel`
 - `/setup-decision-panel`
 - `/application-find user:@user`
-- `/test-reset-application user:@user`
+
+すべてのスラッシュコマンドは実行時にスタッフロールを必須とします。ただしDiscordのコマンド一覧には非スタッフにも表示され得ます。非スタッフが実行した場合はBotが拒否します。
+
+`REGISTER_TEST_COMMANDS=true` の場合だけ、追加で `/test-reset-application user:@user` も登録されます。このコマンドはDB上の面接記録と合否記録を削除するテスト用コマンドです。本番サーバーでは登録しないでください。
 
 ## 起動
 
@@ -191,13 +255,15 @@ npm start
 ```env
 TEST_ALLOW_ALL_STAFF=true
 TEST_SKIP_ACCEPTED_ROLE=true
+REGISTER_TEST_COMMANDS=true
 ```
 
 `TEST_ALLOW_ALL_STAFF=true` にすると、スタッフロールがなくてもスタッフ操作を使えます。
 
-`TEST_SKIP_ACCEPTED_ROLE=true` にすると、合格にしても合格ロール付与を省略します。
+`TEST_SKIP_ACCEPTED_ROLE=true` にすると、合格にしても合格ロール付与を省略します。ただし `ACCEPTED_ROLE_ID` は設定必須です。
 
 この2つはテスト用です。人が多いサーバーや本番運用では `false` に戻してください。
+`REGISTER_TEST_COMMANDS=true` もテスト用です。本番で `npm run deploy-commands` を実行する前に `false` に戻してください。
 
 同じ応募者で何度も動作確認したい場合は、`/test-reset-application user:@user` を使うと、指定ユーザーの最新応募を面接前の状態に戻せます。DB上の面接記録と合否記録を削除し、フォーラムタグを `未面接` に戻します。Discordに投稿済みの面接ログメッセージ自体は削除しません。
 
@@ -217,7 +283,7 @@ TEST_SKIP_ACCEPTED_ROLE=true
 
 `/test-reset-application user:@user`
 
-テスト用です。指定したユーザーの最新応募から面接記録と合否記録を削除し、面接前の状態に戻します。
+テスト用です。指定したユーザーの最新応募から面接記録と合否記録を削除し、面接前の状態に戻します。本番では登録しないか、厳しく利用制限してください。
 
 ## 運用メモ
 
@@ -227,6 +293,7 @@ TEST_SKIP_ACCEPTED_ROLE=true
 - 合否操作では、面接ログチャンネルに投稿された面接ログのメッセージリンクを入力します。
 - 合格時だけ合格ロールを付与します。不合格・保留ではロールを変更しません。
 - すでに合格ロールが付いた人を不合格・保留へ変更しても、Botはロールを外しません。手動確認メモをログに残します。
+- SQLiteはWALモードで動作します。稼働中に `bot.sqlite` だけをコピーしないでください。バックアップ手順は [docs/RUNBOOK.md](docs/RUNBOOK.md) を参照してください。
 
 ## セキュリティ注意
 
@@ -234,9 +301,15 @@ TEST_SKIP_ACCEPTED_ROLE=true
 
 Botトークンを誰かに見せてしまった場合は、Discord Developer Portalでトークンを再生成し、`.env` を差し替えてBotを再起動してください。
 
-このリポジトリでは `.env`、SQLite DB、ビルド成果物、ログ、エディタ設定を `.gitignore` で除外しています。
+このリポジトリでは `.env`、SQLite DB、ビルド成果物、ログ、エディタ設定を `.gitignore` で除外しています。応募内容、面接メモ、合否理由はスタッフ向けDiscordチャンネルとSQLite DBに保存されます。保存データの詳細は [SECURITY.md](SECURITY.md) を参照してください。
 
 ## 開発者向け
+
+依存関係のインストール:
+
+```bash
+npm ci
+```
 
 テスト:
 
@@ -251,3 +324,7 @@ npm run build
 ```
 
 実行データは初期設定では `./data/bot.sqlite` に保存されます。
+
+## ライセンス
+
+`package.json` の `license` は `UNLICENSED` です。このリポジトリのコード、文書、設定は、明示的な許可がない限り再利用できません。All rights reserved.

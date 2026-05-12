@@ -76,6 +76,15 @@ async function main(): Promise<void> {
       results.push(pass("Role hierarchy"));
     }
 
+    const guildMissing = [PermissionsBitField.Flags.ManageRoles].filter(
+      (permission) => !botMember.permissions.has(permission),
+    );
+    if (guildMissing.length > 0) {
+      results.push(fail("Guild permissions", `不足権限: ${formatPermissions(guildMissing)}`));
+    } else {
+      results.push(pass("Guild permissions"));
+    }
+
     const profileChannel = await guild.channels.fetch(config.profileEntryChannelId);
     if (!profileChannel || !profileChannel.isTextBased() || profileChannel.isDMBased()) {
       results.push(fail("Profile entry channel", "通常のサーバーテキストチャンネルを指定してください。"));
@@ -128,9 +137,11 @@ async function main(): Promise<void> {
         checkChannelPermissions("Schedule forum permissions", forumChannel, botMember, [
           PermissionsBitField.Flags.ViewChannel,
           PermissionsBitField.Flags.SendMessages,
+          PermissionsBitField.Flags.SendMessagesInThreads,
           PermissionsBitField.Flags.CreatePublicThreads,
           PermissionsBitField.Flags.ManageThreads,
           PermissionsBitField.Flags.EmbedLinks,
+          PermissionsBitField.Flags.ReadMessageHistory,
         ]),
       );
 

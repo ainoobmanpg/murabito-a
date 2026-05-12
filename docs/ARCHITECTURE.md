@@ -1,0 +1,139 @@
+# Architecture
+
+村人AはDiscord Interactionを受け取り、SQLiteに応募状態を保存し、Discord上のフォーラム投稿と面接ログを更新するBotです。
+
+## 主なモジュール
+
+`src/config.ts`
+
+`.env` から設定を読みます。Discord snowflake IDの形式、必須環境変数、CSV形式の `STAFF_ROLE_IDS`、テスト用フラグ、SQLiteパスをここで扱います。
+
+`src/db.ts`
+
+SQLite接続、スキーマ作成、応募・プロフィール改訂・面接記録・合否記録の永続化を担当します。`openDatabase` は `foreign_keys = ON` と `journal_mode = WAL` を設定します。
+
+`src/discord/handlers.ts`
+
+Discord Interactionの実処理です。スラッシュコマンド、ボタン、モーダル送信を受け、DB更新、フォーラム投稿作成、面接ログ投稿、合格ロール付与を行います。
+
+`src/discord/ui.ts`
+
+Discordへ送るEmbed、ボタン、モーダルを組み立てます。画面文言、状態ラベル、面接ログ表示、応募履歴表示はここに集まっています。
+
+`src/domain/inputs.ts`
+
+ユーザー入力の正規化を担当します。日付表記、必須/任意テキスト、面接推薦値の短縮入力を正規化します。
+
+`src/utils`
+
+Discordメッセージリンクの組み立てと解析、長文の切り詰めなど、小さな汎用処理を置いています。
+
+`src/preflight.ts`
+
+起動前のDiscord設定確認です。チャンネル種別、ロール、タグ、Bot権限、ロール階層を検査します。
+
+`src/bootstrap-discord.ts`
+
+テスト用にチャンネル、ロール、フォーラムタグをまとめて作る補助スクリプトです。
+
+## データフロー
+
+応募受付:
+
+1. スタッフが `/setup-profile-panel` を実行します。
+2. Botが応募者向けチャンネルにプロフィール入力パネルを投稿します。
+3. 応募者がボタンを押し、プロフィールモーダルを送信します。
+4. `src/domain/inputs.ts` が名前、日程、紹介者/出戻り情報を正規化します。
+5. `ApplicationRepository.upsertProfile` が既存の未確定応募を更新するか、新しい応募サイクルを作ります。
+6. `profile_revisions` に改訂履歴を追加します。
+
+フォーラム投稿作成:
+
+1. 新規応募ならスタッフ用フォーラムにスレッドを作ります。
+2. 既存応募なら既存スレッドのスターターメッセージを更新します。
+3. 応募状態に対応するフォーラムタグを設定します。
+4. スレッドIDとスターターメッセージIDを `applications` に保存します。
+
+面接ログ作成:
+
+1. スタッフがフォーラム投稿の「面接記録を作成」ボタンを押します。
+2. 面接記録モーダルで推薦、面接メモ、補足を入力します。
+3. Botが面接ログチャンネルにログEmbedを投稿します。
+4. `interview_reports` にログチャンネルIDとメッセージIDを含めて保存します。
+5. 応募状態を `interviewed` に更新し、フォーラムタグと投稿を更新します。
+
+合否記録:
+
+1. スタッフが合否操作パネルから合格、不合格、保留を選びます。
+2. 面接ログメッセージリンクと理由・メモを入力します。
+3. Botがリンクを解析し、対象の `interview_reports` をDBから探します。
+4. `decisions` に合否操作を保存します。
+5. `applications.status` を `passed`、`rejected`、`pending` のいずれかへ更新します。
+6. フォーラムタグと面接ログEmbedを更新します。
+
+合格ロール付与:
+
+1. 合否が `passed` のときだけ対象メンバーを取得します。
+2. `TEST_SKIP_ACCEPTED_ROLE=true` ならロール付与を省略して手動メモを残します。
+3. すでに合格ロールがあれば `accepted_role_already_present` として記録します。
+4. 未付与なら `ACCEPTED_ROLE_ID` を追加します。
+5. 失敗時は `role_add_failed` と手動確認メモを保存します。
+
+## DBテーブル
+
+`applications`
+
+応募の現在状態を持つ中心テーブルです。DiscordユーザーID、応募サイクル番号、状態、フォーラム参照、プロフィール現在値、作成/更新/確定日時を保存します。
+
+`profile_revisions`
+
+プロフィール再入力ごとの履歴です。未確定応募の更新でも、新しい応募サイクルでも必ず1行追加します。
+
+`interview_reports`
+
+面接記録です。応募ID、面接官DiscordユーザーID、推薦、面接メモ、補足、面接ログのチャンネルIDとメッセージIDを保存します。
+
+`decisions`
+
+合否操作の履歴です。応募ID、面接記録ID、合否、操作スタッフ、理由、面接ログリンク、ロール操作結果、手動確認メモを保存します。
+
+## 状態遷移
+
+```text
+profile_submitted -> interviewed -> pending
+profile_submitted -> interviewed -> passed
+profile_submitted -> interviewed -> rejected
+pending -> interviewed
+pending -> passed
+pending -> rejected
+```
+
+実装上は、未確定状態の応募に面接記録を追加すると `interviewed` になります。合否操作で `pending`、`passed`、`rejected` に変わります。`passed` と `rejected` は確定状態で、新しい面接記録は追加できません。確定後に応募者がプロフィールを再入力すると、新しい応募サイクルを作ります。
+
+## 保存項目
+
+SQLiteには次が保存されます。
+
+- 応募者DiscordユーザーID
+- サーバーで使いたい名前
+- 面談希望日程
+- 紹介者、または出戻り情報
+- プロフィール改訂履歴
+- 面接官DiscordユーザーID
+- 推薦値
+- 面接メモと補足
+- 合否、理由、操作スタッフDiscordユーザーID
+- Discordフォーラム、面接ログ、メッセージリンクの参照ID
+
+同じ情報の一部はDiscordのスタッフ用フォーラムと面接ログチャンネルにも投稿されます。
+
+## スキーマ変更方針
+
+現在は起動時に `CREATE TABLE IF NOT EXISTS` と `CREATE INDEX IF NOT EXISTS` を実行します。既存カラムの変更やデータ移行を伴うマイグレーション機構はまだありません。
+
+DBスキーマを変更する場合は、次を守ってください。
+
+- 既存DBでの起動可否を確認する
+- 必要なら明示的なマイグレーション手順を追加する
+- テストDBのスキーマと実DBのスキーマがずれないようにする
+- 保存データが増える場合はREADMEとSECURITY.mdも更新する

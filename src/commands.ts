@@ -1,6 +1,6 @@
-import { SlashCommandBuilder } from "discord.js";
+import { SlashCommandBuilder, type RESTPostAPIChatInputApplicationCommandsJSONBody } from "discord.js";
 
-export const commandBuilders = [
+const productionCommandBuilders = [
   new SlashCommandBuilder()
     .setName("setup-profile-panel")
     .setDescription("プロフィール入力パネルを応募者向けチャンネルへ投稿します。"),
@@ -13,6 +13,9 @@ export const commandBuilders = [
     .addUserOption((option) =>
       option.setName("user").setDescription("確認したい応募者").setRequired(true),
     ),
+];
+
+const testCommandBuilders = [
   new SlashCommandBuilder()
     .setName("test-reset-application")
     .setDescription("テスト用: 指定ユーザーの最新応募を面接前の状態に戻します。")
@@ -21,4 +24,12 @@ export const commandBuilders = [
     ),
 ];
 
-export const commandData = commandBuilders.map((command) => command.toJSON());
+export function buildCommandData(options: {
+  includeTestCommands?: boolean;
+} = {}): RESTPostAPIChatInputApplicationCommandsJSONBody[] {
+  const builders = options.includeTestCommands
+    ? [...productionCommandBuilders, ...testCommandBuilders]
+    : productionCommandBuilders;
+
+  return builders.map((command) => command.toJSON());
+}
