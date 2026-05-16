@@ -13,6 +13,7 @@ const ENV_KEYS = [
   "TEST_ALLOW_ALL_STAFF",
   "TEST_SKIP_ACCEPTED_ROLE",
   "ACCEPTED_ROLE_ID",
+  "REJECTED_ROLE_ID",
   "FORUM_TAG_UNINTERVIEWED_ID",
   "FORUM_TAG_INTERVIEWED_ID",
   "FORUM_TAG_PASSED_ID",
@@ -64,6 +65,16 @@ describe("loadConfig", () => {
     expect(config.staffRoleIds).toEqual(["777777777777777777", "888888888888888888"]);
     expect(config.testAllowAllStaff).toBe(false);
     expect(config.testSkipAcceptedRole).toBe(false);
+    expect(config.rejectedRoleId).toBeNull();
+  });
+
+  it("loads an optional rejected role ID", () => {
+    setValidEnv();
+    process.env.REJECTED_ROLE_ID = "999999999999999998";
+
+    const config = loadConfig();
+
+    expect(config.rejectedRoleId).toBe("999999999999999998");
   });
 
   it("allows role checks and accepted role assignment to be bypassed for test servers", () => {
@@ -91,13 +102,20 @@ describe("loadConfig", () => {
       delete process.env[key];
     }
 
-    expect(() => loadConfig()).toThrow("Missing required environment variables");
+    expect(() => loadConfig()).toThrow("必須の環境変数が未設定です");
   });
 
   it("rejects invalid Discord IDs", () => {
     setValidEnv();
     process.env.GUILD_ID = "not-a-snowflake";
 
-    expect(() => loadConfig()).toThrow("GUILD_ID must be a Discord snowflake ID.");
+    expect(() => loadConfig()).toThrow("GUILD_ID はDiscordのID形式で設定してください。");
+  });
+
+  it("rejects the same accepted and rejected role ID", () => {
+    setValidEnv();
+    process.env.REJECTED_ROLE_ID = process.env.ACCEPTED_ROLE_ID;
+
+    expect(() => loadConfig()).toThrow("REJECTED_ROLE_ID は ACCEPTED_ROLE_ID と別のロールIDを指定してください。");
   });
 });

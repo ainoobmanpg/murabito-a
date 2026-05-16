@@ -343,7 +343,7 @@ export class ApplicationRepository {
     return this.db.transaction(() => {
       const application = this.requireApplication(input.applicationId);
       if (application.status === "passed" || application.status === "rejected") {
-        throw new Error("Finalized applications cannot receive new interview reports.");
+        throw new Error("合否確定済みの応募には、新しい面接記録を追加できません。");
       }
 
       const result = this.db
@@ -550,7 +550,7 @@ export class ApplicationRepository {
   private requireApplication(applicationId: number): Application {
     const application = this.getApplicationById(applicationId);
     if (!application) {
-      throw new Error(`Application not found: ${applicationId}`);
+      throw new Error(`応募データが見つかりません: ${applicationId}`);
     }
 
     return application;
@@ -567,7 +567,7 @@ export class ApplicationRepository {
   private requireInterviewReport(interviewReportId: number): InterviewReport {
     const report = this.getInterviewReportOnlyById(interviewReportId);
     if (!report) {
-      throw new Error(`Interview report not found: ${interviewReportId}`);
+      throw new Error(`面接記録が見つかりません: ${interviewReportId}`);
     }
 
     return report;
@@ -576,7 +576,7 @@ export class ApplicationRepository {
   private requireDecision(decisionId: number): DecisionRecord {
     const row = this.db.prepare("SELECT * FROM decisions WHERE id = ?").get(decisionId) as DecisionRow | undefined;
     if (!row) {
-      throw new Error(`Decision not found: ${decisionId}`);
+      throw new Error(`合否記録が見つかりません: ${decisionId}`);
     }
 
     return mapDecision(row);

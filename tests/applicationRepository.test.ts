@@ -184,7 +184,7 @@ describe("ApplicationRepository", () => {
         logChannelId: "222222222222222222",
         logMessageId: "333333333333333334",
       }),
-    ).toThrow("Finalized applications cannot receive new interview reports.");
+    ).toThrow("合否確定済みの応募には、新しい面接記録を追加できません。");
   });
 
   it("stores latest decision details", () => {

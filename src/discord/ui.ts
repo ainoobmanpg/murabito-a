@@ -40,6 +40,31 @@ export function decisionLabel(decision: Decision): string {
   }
 }
 
+export function buildDecisionResultText(options: {
+  decision: Decision;
+  status: Application["status"];
+  manualNote: string | null;
+}): string {
+  const lines = [
+    `${decisionLabel(options.decision)}として記録しました。応募状態: ${statusLabel(options.status)}`,
+  ];
+
+  if (options.manualNote) {
+    lines.push(formatManualNote(options.manualNote));
+  }
+
+  return lines.join("\n");
+}
+
+function formatManualNote(manualNote: string): string {
+  const rolePrefix = "Discordロール:";
+  if (manualNote.startsWith(rolePrefix)) {
+    return `ロール確認: ${manualNote.slice(rolePrefix.length).trim()}`;
+  }
+
+  return `注意: ${manualNote}`;
+}
+
 function statusColor(status: Application["status"]): number {
   switch (status) {
     case "passed":
@@ -201,7 +226,6 @@ export function buildForumStarterMessage(application: Application) {
     .setTitle(`応募プロフィール: ${application.serverName}`)
     .setColor(statusColor(application.status))
     .addFields(fields)
-    .setFooter({ text: `Application ID: ${application.id}` })
     .setTimestamp(new Date(application.updatedAt));
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -258,7 +282,7 @@ export function buildInterviewLogMessage(
         `結果: ${decisionLabel(latestDecision.decision)}`,
         `操作: <@${latestDecision.actorUserId}>`,
         latestDecision.reason ? `理由: ${truncate(latestDecision.reason, 600)}` : null,
-        latestDecision.manualNote ? `注意: ${truncate(latestDecision.manualNote, 600)}` : null,
+        latestDecision.manualNote ? truncate(formatManualNote(latestDecision.manualNote), 600) : null,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -270,7 +294,6 @@ export function buildInterviewLogMessage(
     .setTitle(`面接ログ: ${application.serverName}`)
     .setColor(statusColor(application.status))
     .addFields(fields)
-    .setFooter({ text: `Interview Report ID: ${report.id} / Application ID: ${application.id}` })
     .setTimestamp(new Date(report.createdAt));
 
   return { embeds: [embed] };

@@ -18,8 +18,8 @@ async function main(): Promise<void> {
 
   console.log(
     includeTestCommands
-      ? "Slash commands deployed with test commands."
-      : "Slash commands deployed without test commands.",
+      ? "スラッシュコマンドを登録しました。テスト用コマンドも含まれています。"
+      : "スラッシュコマンドを登録しました。テスト用コマンドは含めていません。",
   );
 }
 

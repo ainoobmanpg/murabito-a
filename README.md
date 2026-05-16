@@ -8,7 +8,7 @@
 
 このリポジトリの現在の状態は、動作確認・試験運用向けです。そのまま本番サーバーで使うことは想定していません。
 
-特に、テスト用設定のまま動かすとスタッフ権限や合格ロール付与を省略できてしまうため、本番運用としては危険です。また、SQLite DBのバックアップ、Botトークン管理、監視、個人情報を入れない運用ルールなども、利用するサーバー側で整える必要があります。
+特に、テスト用設定のまま動かすとスタッフ権限や合否ロール変更を省略できてしまうため、本番運用としては危険です。また、SQLite DBのバックアップ、Botトークン管理、監視、個人情報を入れない運用ルールなども、利用するサーバー側で整える必要があります。
 
 本番運用したい場合は、次の「本番運用前に必ず確認すること」をすべて満たしてから使ってください。
 
@@ -21,7 +21,7 @@
 - `CLIENT_ID` にDiscord Application IDを入れてから `npm run deploy-commands` を実行する
 - `TEST_ALLOW_ALL_STAFF=false` にする
 - `TEST_SKIP_ACCEPTED_ROLE=false` にする
-- Discordのロール設定で、Botのロールを合格ロールより上に置く
+- Discordのロール設定で、Botのロールを合格ロールより上に置く。不合格ロールを使う場合は、そのロールより上にも置く
 - スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルは `@everyone` の閲覧を拒否し、スタッフロールとBotだけに許可する
 - `npm run preflight` を実行し、すべて `OK` になることを確認する
 - SQLite DB、初期値では `./data/bot.sqlite`、をWAL込みで定期バックアップする
@@ -38,7 +38,7 @@
 - 応募ごとにスタッフ用フォーラム投稿を作る
 - 面接メモを面接ログチャンネルに投稿する
 - 合格、不合格、保留を記録する
-- 合格時だけ合格ロールを付ける
+- 合否に応じてロールを付け替える。不合格ロールは設定した場合だけ使う
 - ユーザーごとの応募履歴を確認する
 
 ## 利用イメージ
@@ -92,6 +92,7 @@
 - 合否操作用テキストチャンネル
 - スタッフロール
 - 合格ロール
+- 不合格ロール、必要な場合
 - フォーラムタグ
   - `未面接`
   - `面接済`
@@ -134,9 +135,9 @@ Botにチャンネルやロールを自動作成させる場合は、追加で�
 
 - チャンネルの管理
 
-合格ロールを付ける運用をする場合は、Discordのロール設定でBotのロールを合格ロールより上に置いてください。
+合否ロールを変更する運用では、Discordのロール設定でBotのロールを合格ロールより上に置いてください。不合格ロールを使う場合は、不合格ロールより上にも置いてください。
 
-Discord Developer Portalでは、Bot設定のPrivileged Gateway Intentsで `SERVER MEMBERS INTENT` を有効化してください。このBotは合格ロール付与やスタッフ判定のためにサーバーメンバー情報を参照します。
+Discord Developer Portalでは、Bot設定のPrivileged Gateway Intentsで `SERVER MEMBERS INTENT` を有効化してください。このBotは合否ロール変更やスタッフ判定のためにサーバーメンバー情報を参照します。
 
 ## セットアップ
 
@@ -170,9 +171,10 @@ Copy-Item .env.example .env
 | `DECISION_PANEL_CHANNEL_ID` | 必須 | Discord snowflake | なし | 合否操作パネル投稿先 |
 | `STAFF_ROLE_IDS` | 必須 | CSVのDiscord snowflake | なし | スタッフ判定に使うロールID。例: `111,222` |
 | `TEST_ALLOW_ALL_STAFF` | 任意 | `true` または `false` | `false` | テスト用。`true` だとスタッフロールなしでスタッフ操作可能 |
-| `TEST_SKIP_ACCEPTED_ROLE` | 任意 | `true` または `false` | `false` | テスト用。`true` だと合格ロール付与を省略 |
+| `TEST_SKIP_ACCEPTED_ROLE` | 任意 | `true` または `false` | `false` | テスト用。`true` だと合否ロール変更を省略 |
 | `REGISTER_TEST_COMMANDS` | 任意 | `true` または `false` | `false` | テスト用。`true` だと `/test-reset-application` も登録 |
 | `ACCEPTED_ROLE_ID` | 必須 | Discord snowflake | なし | 合格ロールID。`TEST_SKIP_ACCEPTED_ROLE=true` でも必須 |
+| `REJECTED_ROLE_ID` | 任意 | Discord snowflake | なし | 不合格ロールID。設定すると合格/不合格の切り替え時にロールを入れ替える |
 | `FORUM_TAG_UNINTERVIEWED_ID` | 必須 | Discord snowflake | なし | `未面接` タグID |
 | `FORUM_TAG_INTERVIEWED_ID` | 必須 | Discord snowflake | なし | `面接済` タグID |
 | `FORUM_TAG_PASSED_ID` | 必須 | Discord snowflake | なし | `合格` タグID |
@@ -211,9 +213,9 @@ BOOTSTRAP_CATEGORY_ID=
 npm run preflight
 ```
 
-このチェックでは、チャンネル種別、フォーラムタグ、スタッフロール、合格ロール、Bot権限、ロール順を確認します。`NG` が出た場合は、表示された内容に合わせてDiscord側の設定を直してください。
+このチェックでは、チャンネル種別、フォーラムタグ、スタッフロール、合格ロール、不合格ロール、Bot権限、ロール順を確認します。`NG` が出た場合は、表示された内容に合わせてDiscord側の設定を直してください。
 
-現在の `preflight` は `ManageRoles`、合格ロールとのロール階層、主要チャンネル権限、フォーラムタグを確認します。ただし、bootstrap時だけ必要な `ManageChannels`、スタッフロール側の閲覧制限、すべてのフォーラム/スレッド継承設定までは完全には保証しません。手動権限表も合わせて確認してください。
+現在の `preflight` は `ManageRoles`、合否ロールとのロール階層、主要チャンネル権限、フォーラムタグを確認します。ただし、bootstrap時だけ必要な `ManageChannels`、スタッフロール側の閲覧制限、すべてのフォーラム/スレッド継承設定までは完全には保証しません。手動権限表も合わせて確認してください。
 
 ## スラッシュコマンド登録
 
@@ -260,7 +262,7 @@ REGISTER_TEST_COMMANDS=true
 
 `TEST_ALLOW_ALL_STAFF=true` にすると、スタッフロールがなくてもスタッフ操作を使えます。
 
-`TEST_SKIP_ACCEPTED_ROLE=true` にすると、合格にしても合格ロール付与を省略します。ただし `ACCEPTED_ROLE_ID` は設定必須です。
+`TEST_SKIP_ACCEPTED_ROLE=true` にすると、合格/不合格にしても合否ロール変更を省略します。ただし `ACCEPTED_ROLE_ID` は設定必須です。
 
 この2つはテスト用です。人が多いサーバーや本番運用では `false` に戻してください。
 `REGISTER_TEST_COMMANDS=true` もテスト用です。本番で `npm run deploy-commands` を実行する前に `false` に戻してください。
@@ -291,8 +293,10 @@ REGISTER_TEST_COMMANDS=true
 - Botは応募者ごとにスタッフ用フォーラム投稿を作ります。
 - 面接官はフォーラム投稿のボタンから面接記録を作成します。
 - 合否操作では、面接ログチャンネルに投稿された面接ログのメッセージリンクを入力します。
-- 合格時だけ合格ロールを付与します。不合格・保留ではロールを変更しません。
-- すでに合格ロールが付いた人を不合格・保留へ変更しても、Botはロールを外しません。手動確認メモをログに残します。
+- 合格時は合格ロールを付与し、`REJECTED_ROLE_ID` があれば不合格ロールを外します。
+- 不合格時は合格ロールを外し、`REJECTED_ROLE_ID` があれば不合格ロールを付与します。
+- 保留では合格/不合格ロールを変更しません。必要なら手動で確認してください。
+- 通常のDiscord表示には、応募IDや面接記録IDなどの内部IDを出しません。調査が必要な場合は、管理者が記録とメッセージリンクを確認してください。
 - SQLiteはWALモードで動作します。稼働中に `bot.sqlite` だけをコピーしないでください。バックアップ手順は [docs/RUNBOOK.md](docs/RUNBOOK.md) を参照してください。
 
 ## セキュリティ注意

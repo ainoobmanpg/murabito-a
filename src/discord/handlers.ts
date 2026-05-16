@@ -30,6 +30,7 @@ import { buildDiscordMessageLink, parseDiscordMessageLink } from "../utils/messa
 import { truncate } from "../utils/text";
 import {
   buildApplicationFindMessage,
+  buildDecisionResultText,
   buildDecisionModal,
   buildDecisionPanelMessage,
   buildForumStarterMessage,
@@ -38,13 +39,17 @@ import {
   buildProfileModal,
   buildProfilePanelMessage,
   decisionLabel,
-  statusLabel,
 } from "./ui";
 
 interface HandlerContext {
   client: Client;
   config: BotConfig;
   repository: ApplicationRepository;
+}
+
+interface DecisionRoleResult {
+  roleAction: RoleAction;
+  manualNote: string | null;
 }
 
 export function createBotClient(config: BotConfig, repository: ApplicationRepository): Client {
@@ -55,7 +60,7 @@ export function createBotClient(config: BotConfig, repository: ApplicationReposi
   const context: HandlerContext = { client, config, repository };
 
   client.once(Events.ClientReady, (readyClient) => {
-    console.log(`Logged in as ${readyClient.user.tag}`);
+    console.log(`Discordにログインしました: ${readyClient.user.tag}`);
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
@@ -63,7 +68,7 @@ export function createBotClient(config: BotConfig, repository: ApplicationReposi
       await handleInteraction(context, interaction);
     } catch (error) {
       console.error(error);
-      await safeEphemeralReply(interaction, "処理中にエラーが起きました。設定やBot権限を確認してください。");
+      await safeEphemeralReply(interaction, "処理を完了できませんでした。設定やBot権限を確認してください。");
     }
   });
 
@@ -131,7 +136,6 @@ async function handleCommand(context: HandlerContext, interaction: ChatInputComm
       await interaction.editReply(
         [
           `<@${user.id}> の最新応募を面接前の状態に戻しました。`,
-          `Application ID: ${result.application.id}`,
           `削除した面接記録: ${result.deletedInterviewReportCount}`,
           `削除した合否記録: ${result.deletedDecisionCount}`,
         ].join("\n"),
@@ -226,12 +230,12 @@ async function handleProfileSubmit(context: HandlerContext, interaction: ModalSu
   };
 
   const result = context.repository.upsertProfile(interaction.user.id, input);
-  const syncedApplication = await syncForumThread(context, result.application);
+  await syncForumThread(context, result.application);
 
   await interaction.editReply(
     result.isNewApplication
-      ? `プロフィールを受け付けました。スタッフ用フォーラムに投稿しました。Application ID: ${syncedApplication.id}`
-      : `プロフィールを更新しました。スタッフ用フォーラムも更新しました。Application ID: ${syncedApplication.id}`,
+      ? "プロフィールを受け付けました。スタッフ用フォーラムに投稿しました。"
+      : "プロフィールを更新しました。スタッフ用フォーラムも更新しました。",
   );
 }
 
@@ -324,41 +328,19 @@ async function handleDecisionSubmit(
     return;
   }
   if (parsedLink.guildId !== context.config.guildId || parsedLink.channelId !== context.config.interviewLogChannelId) {
-    await interaction.editReply("このBotが管理する面接ログチャンネルのリンクを入力してください。");
+    await interaction.editReply("面接ログチャンネルのメッセージリンクを入力してください。");
     return;
   }
 
   const report = context.repository.getInterviewReportByLog(parsedLink.channelId, parsedLink.messageId);
   if (!report) {
-    await interaction.editReply("DBに登録されている面接ログが見つかりませんでした。");
+    await interaction.editReply("この面接ログは記録として見つかりませんでした。リンクが正しいか確認してください。");
     return;
   }
 
   const guild = await context.client.guilds.fetch(context.config.guildId);
   const member = await guild.members.fetch(report.application.discordUserId).catch(() => null);
-  let roleAction: RoleAction = decision === "passed" ? "role_add_failed" : "no_role_change";
-  let manualNote: string | null = null;
-
-  if (decision === "passed") {
-    if (context.config.testSkipAcceptedRole) {
-      roleAction = "no_role_change";
-      manualNote = "テスト設定のため、合格ロール付与は省略しました。";
-    } else if (!member) {
-      manualNote = "対象者がサーバー内に見つからないため、合格ロールを付与できませんでした。";
-    } else if (member.roles.cache.has(context.config.acceptedRoleId)) {
-      roleAction = "accepted_role_already_present";
-    } else {
-      try {
-        await member.roles.add(context.config.acceptedRoleId, `Interview decision by ${interaction.user.tag}`);
-        roleAction = "accepted_role_added";
-      } catch {
-        roleAction = "role_add_failed";
-        manualNote = "合格ロール付与に失敗しました。Botのロール位置と権限を確認してください。";
-      }
-    }
-  } else if (member?.roles.cache.has(context.config.acceptedRoleId)) {
-    manualNote = "対象者には既に合格ロールが付与されています。必要なら手動で確認してください。";
-  }
+  const { roleAction, manualNote } = await applyDecisionRoles(context, decision, member, interaction.user.tag);
 
   const result = context.repository.recordDecision({
     interviewReportId: report.id,
@@ -376,10 +358,135 @@ async function handleDecisionSubmit(
     application: result.application,
   });
 
-  const extra = manualNote ? `\n注意: ${manualNote}` : "";
   await interaction.editReply(
-    `${decisionLabel(decision)}として記録しました。現在の状態: ${statusLabel(result.application.status)}${extra}`,
+    buildDecisionResultText({
+      decision,
+      status: result.application.status,
+      manualNote,
+    }),
   );
+}
+
+async function applyDecisionRoles(
+  context: HandlerContext,
+  decision: Decision,
+  member: GuildMember | null,
+  actorTag: string,
+): Promise<DecisionRoleResult> {
+  if (decision === "pending") {
+    if (member?.roles.cache.has(context.config.acceptedRoleId)) {
+      return {
+        roleAction: "no_role_change",
+        manualNote:
+          "応募状態とフォーラムタグは保留に更新しましたが、Discordの合格ロールは変更していません。必要なら手動で確認してください。",
+      };
+    }
+    if (context.config.rejectedRoleId && member?.roles.cache.has(context.config.rejectedRoleId)) {
+      return {
+        roleAction: "no_role_change",
+        manualNote:
+          "応募状態とフォーラムタグは保留に更新しましたが、Discordの不合格ロールは変更していません。必要なら手動で確認してください。",
+      };
+    }
+
+    return { roleAction: "no_role_change", manualNote: null };
+  }
+
+  if (context.config.testSkipAcceptedRole) {
+    return {
+      roleAction: "no_role_change",
+      manualNote: "テスト設定のため、合否ロール変更は省略しました。",
+    };
+  }
+
+  if (!member) {
+    return {
+      roleAction: "role_add_failed",
+      manualNote:
+        decision === "passed"
+          ? "対象者がサーバー内に見つからないため、合格ロールを付与できませんでした。"
+          : "対象者がサーバー内に見つからないため、不合格ロールへ切り替えできませんでした。",
+    };
+  }
+
+  const reason = `${context.config.appName}: 合否操作 (${actorTag})`;
+  try {
+    return decision === "passed"
+      ? await applyPassedRoles(context, member, reason)
+      : await applyRejectedRoles(context, member, reason);
+  } catch {
+    return {
+      roleAction: "role_add_failed",
+      manualNote: "合否ロール変更に失敗しました。Botのロール位置と権限を確認してください。",
+    };
+  }
+}
+
+async function applyPassedRoles(
+  context: HandlerContext,
+  member: GuildMember,
+  reason: string,
+): Promise<DecisionRoleResult> {
+  const notes: string[] = [];
+
+  if (context.config.rejectedRoleId && member.roles.cache.has(context.config.rejectedRoleId)) {
+    await member.roles.remove(context.config.rejectedRoleId, reason);
+    notes.push("不合格ロールを外しました");
+  }
+
+  if (member.roles.cache.has(context.config.acceptedRoleId)) {
+    if (notes.length > 0) {
+      notes.push("合格ロールは既に付いています");
+    }
+    return {
+      roleAction: "accepted_role_already_present",
+      manualNote: formatRoleNote(notes),
+    };
+  }
+
+  await member.roles.add(context.config.acceptedRoleId, reason);
+  notes.push("合格ロールを付与しました");
+  return {
+    roleAction: "accepted_role_added",
+    manualNote: formatRoleNote(notes),
+  };
+}
+
+async function applyRejectedRoles(
+  context: HandlerContext,
+  member: GuildMember,
+  reason: string,
+): Promise<DecisionRoleResult> {
+  const notes: string[] = [];
+
+  if (member.roles.cache.has(context.config.acceptedRoleId)) {
+    await member.roles.remove(context.config.acceptedRoleId, reason);
+    notes.push("合格ロールを外しました");
+  }
+
+  if (!context.config.rejectedRoleId) {
+    notes.push("不合格ロールIDが未設定のため、不合格ロールは付与していません");
+    return {
+      roleAction: "no_role_change",
+      manualNote: formatRoleNote(notes),
+    };
+  }
+
+  if (member.roles.cache.has(context.config.rejectedRoleId)) {
+    notes.push("不合格ロールは既に付いています");
+  } else {
+    await member.roles.add(context.config.rejectedRoleId, reason);
+    notes.push("不合格ロールを付与しました");
+  }
+
+  return {
+    roleAction: "no_role_change",
+    manualNote: formatRoleNote(notes),
+  };
+}
+
+function formatRoleNote(notes: string[]): string | null {
+  return notes.length > 0 ? `Discordロール: ${notes.join("。")}。` : null;
 }
 
 async function syncForumThread(context: HandlerContext, application: Application): Promise<Application> {
@@ -420,7 +527,7 @@ async function updateForumThreadForApplication(context: HandlerContext, applicat
 
   const thread = channel as ThreadChannel;
   if (thread.archived) {
-    await thread.setArchived(false, "Updating interview application thread");
+    await thread.setArchived(false, `${context.config.appName}: 応募フォーラム投稿を更新`);
   }
 
   await thread.setAppliedTags([forumTagForStatus(context, application.status)]);
@@ -456,7 +563,7 @@ async function updateInterviewLogMessage(
 async function fetchForumChannel(context: HandlerContext): Promise<ForumChannel> {
   const channel = await context.client.channels.fetch(context.config.scheduleForumChannelId);
   if (!channel || channel.type !== ChannelType.GuildForum) {
-    throw new Error("SCHEDULE_FORUM_CHANNEL_ID must point to a forum channel.");
+    throw new Error("SCHEDULE_FORUM_CHANNEL_ID はフォーラムチャンネルを指定してください。");
   }
 
   return channel as ForumChannel;
@@ -465,7 +572,7 @@ async function fetchForumChannel(context: HandlerContext): Promise<ForumChannel>
 async function fetchSendableChannel(context: HandlerContext, channelId: string): Promise<GuildTextBasedChannel> {
   const channel = await context.client.channels.fetch(channelId);
   if (!channel?.isTextBased() || channel.isDMBased()) {
-    throw new Error(`Channel is not a guild text channel: ${channelId}`);
+    throw new Error(`通常のサーバーテキストチャンネルを指定してください: ${channelId}`);
   }
 
   return channel as GuildTextBasedChannel;

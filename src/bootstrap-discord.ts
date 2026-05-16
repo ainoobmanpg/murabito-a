@@ -19,12 +19,13 @@ const INTERVIEW_LOG_CHANNEL_NAME = "面接ログ";
 const DECISION_PANEL_CHANNEL_NAME = "合否操作";
 const STAFF_ROLE_NAME = "スタッフ";
 const ACCEPTED_ROLE_NAME = "合格";
+const REJECTED_ROLE_NAME = "不合格";
 const FORUM_TAG_NAMES = ["未面接", "面接済", "合格", "不合格", "保留"] as const;
 
 function requireEnv(name: "DISCORD_TOKEN" | "GUILD_ID"): string {
   const value = process.env[name]?.trim();
   if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
+    throw new Error(`必須の環境変数が未設定です: ${name}`);
   }
   return value;
 }
@@ -43,7 +44,7 @@ async function findOrCreateRole(guild: Guild, name: string): Promise<Role> {
 
   return guild.roles.create({
     name,
-    reason: `${DEFAULT_APP_NAME} bootstrap`,
+    reason: `${DEFAULT_APP_NAME}: 初期設定`,
   });
 }
 
@@ -77,7 +78,7 @@ async function findOrCreatePublicTextChannel(
     name,
     type: ChannelType.GuildText,
     parent: parent?.id,
-    reason: `${DEFAULT_APP_NAME} bootstrap`,
+    reason: `${DEFAULT_APP_NAME}: 初期設定`,
   });
 }
 
@@ -121,7 +122,7 @@ async function findOrCreateStaffTextChannel(
         ],
       },
     ],
-    reason: `${DEFAULT_APP_NAME} bootstrap`,
+    reason: `${DEFAULT_APP_NAME}: 初期設定`,
   });
 }
 
@@ -170,7 +171,7 @@ async function findOrCreateStaffForum(
         ],
       },
     ],
-    reason: `${DEFAULT_APP_NAME} bootstrap`,
+    reason: `${DEFAULT_APP_NAME}: 初期設定`,
   });
 
   return forum;
@@ -193,7 +194,7 @@ async function ensureForumTags(forum: ForumChannel): Promise<ForumChannel> {
       })),
       ...missing.map((tagName) => ({ name: tagName, moderated: false })),
     ],
-    reason: `${DEFAULT_APP_NAME} bootstrap forum tags`,
+    reason: `${DEFAULT_APP_NAME}: フォーラムタグ初期設定`,
   });
 
   return forum;
@@ -212,11 +213,12 @@ async function main(): Promise<void> {
     await guild.channels.fetch();
     const parent = categoryId ? await guild.channels.fetch(categoryId) : null;
     if (categoryId && parent?.type !== ChannelType.GuildCategory) {
-      throw new Error(`BOOTSTRAP_CATEGORY_ID must point to a category channel: ${categoryId}`);
+      throw new Error(`BOOTSTRAP_CATEGORY_ID はカテゴリチャンネルを指定してください: ${categoryId}`);
     }
 
     const staffRole = await findOrCreateRole(guild, STAFF_ROLE_NAME);
     const acceptedRole = await findOrCreateRole(guild, ACCEPTED_ROLE_NAME);
+    const rejectedRole = await findOrCreateRole(guild, REJECTED_ROLE_NAME);
     const profileChannel = await findOrCreatePublicTextChannel(guild, PROFILE_CHANNEL_NAME, parent as CategoryChannel | null);
     const scheduleForum = await findOrCreateStaffForum(guild, SCHEDULE_FORUM_NAME, staffRole, parent as CategoryChannel | null);
     const interviewLogChannel = await findOrCreateStaffTextChannel(
@@ -234,7 +236,7 @@ async function main(): Promise<void> {
 
     const tagIds = new Map(scheduleForum.availableTags.map((tag) => [tag.name, tag.id]));
 
-    console.log("Discord setup is ready. Add these values to .env:");
+    console.log("Discordの初期設定が完了しました。.env に次の値を追記してください:");
     console.log("");
     console.log(`PROFILE_ENTRY_CHANNEL_ID=${profileChannel.id}`);
     console.log(`SCHEDULE_FORUM_CHANNEL_ID=${scheduleForum.id}`);
@@ -242,14 +244,15 @@ async function main(): Promise<void> {
     console.log(`DECISION_PANEL_CHANNEL_ID=${decisionPanelChannel.id}`);
     console.log(`STAFF_ROLE_IDS=${staffRole.id}`);
     console.log(`ACCEPTED_ROLE_ID=${acceptedRole.id}`);
+    console.log(`REJECTED_ROLE_ID=${rejectedRole.id}`);
     console.log(`FORUM_TAG_UNINTERVIEWED_ID=${tagIds.get("未面接") ?? ""}`);
     console.log(`FORUM_TAG_INTERVIEWED_ID=${tagIds.get("面接済") ?? ""}`);
     console.log(`FORUM_TAG_PASSED_ID=${tagIds.get("合格") ?? ""}`);
     console.log(`FORUM_TAG_REJECTED_ID=${tagIds.get("不合格") ?? ""}`);
     console.log(`FORUM_TAG_PENDING_ID=${tagIds.get("保留") ?? ""}`);
     console.log("");
-    console.log("After that, give your Discord user the staff role and run npm run preflight.");
-    console.log("If role assignment fails later, move the bot role above the accepted role in Discord role settings.");
+    console.log("次に、あなたのDiscordユーザーへスタッフロールを付けてから npm run preflight を実行してください。");
+    console.log("ロール変更に失敗する場合は、Discordのロール設定でBotのロールを合格/不合格ロールより上に移動してください。");
   } finally {
     client.destroy();
   }

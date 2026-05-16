@@ -14,11 +14,11 @@ SQLite接続、スキーマ作成、応募・プロフィール改訂・面接�
 
 `src/discord/handlers.ts`
 
-Discord Interactionの実処理です。スラッシュコマンド、ボタン、モーダル送信を受け、DB更新、フォーラム投稿作成、面接ログ投稿、合格ロール付与を行います。
+Discord Interactionの実処理です。スラッシュコマンド、ボタン、モーダル送信を受け、DB更新、フォーラム投稿作成、面接ログ投稿、合否ロール変更を行います。
 
 `src/discord/ui.ts`
 
-Discordへ送るEmbed、ボタン、モーダルを組み立てます。画面文言、状態ラベル、面接ログ表示、応募履歴表示はここに集まっています。
+Discordへ送るEmbed、ボタン、モーダルを組み立てます。画面文言、状態ラベル、面接ログ表示、応募履歴表示はここに集まっています。通常のDiscord表示では、応募IDや面接記録IDなどの内部IDを見せない方針です。
 
 `src/domain/inputs.ts`
 
@@ -71,13 +71,14 @@ Discordメッセージリンクの組み立てと解析、長文の切り詰め�
 5. `applications.status` を `passed`、`rejected`、`pending` のいずれかへ更新します。
 6. フォーラムタグと面接ログEmbedを更新します。
 
-合格ロール付与:
+合否ロール更新:
 
-1. 合否が `passed` のときだけ対象メンバーを取得します。
-2. `TEST_SKIP_ACCEPTED_ROLE=true` ならロール付与を省略して手動メモを残します。
-3. すでに合格ロールがあれば `accepted_role_already_present` として記録します。
-4. 未付与なら `ACCEPTED_ROLE_ID` を追加します。
-5. 失敗時は `role_add_failed` と手動確認メモを保存します。
+1. 合否が `passed` または `rejected` のとき対象メンバーを取得します。
+2. `TEST_SKIP_ACCEPTED_ROLE=true` ならロール変更を省略して手動メモを残します。
+3. `passed` では `ACCEPTED_ROLE_ID` を付与し、`REJECTED_ROLE_ID` があれば外します。
+4. `rejected` では `ACCEPTED_ROLE_ID` を外し、`REJECTED_ROLE_ID` があれば付与します。
+5. `pending` では合否ロールを変更せず、必要なら手動確認メモを保存します。
+6. 失敗時は `role_add_failed` と手動確認メモを保存します。
 
 ## DBテーブル
 

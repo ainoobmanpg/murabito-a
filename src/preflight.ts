@@ -43,7 +43,7 @@ function checkChannelPermissions(
 
   const missing = required.filter((permission) => !permissions.has(permission));
   if (missing.length > 0) {
-    return fail(name, `不足権限: ${formatPermissions(missing)}`);
+    return fail(name, `不足しているBot権限: ${formatPermissions(missing)}`);
   }
 
   return pass(name);
@@ -59,39 +59,53 @@ async function main(): Promise<void> {
   try {
     const guild = await client.guilds.fetch(config.guildId);
     const botMember = await guild.members.fetchMe();
-    results.push(pass("Guild", `${guild.name} (${guild.id})`));
+    results.push(pass("サーバー", guild.name));
 
     await guild.roles.fetch();
     const acceptedRole = guild.roles.cache.get(config.acceptedRoleId);
-    results.push(acceptedRole ? pass("Accepted role", acceptedRole.name) : fail("Accepted role", "合格ロールが見つかりません。"));
+    results.push(acceptedRole ? pass("合格ロール", acceptedRole.name) : fail("合格ロール", "合格ロールが見つかりません。"));
+    const rejectedRole = config.rejectedRoleId ? guild.roles.cache.get(config.rejectedRoleId) : null;
+    if (config.rejectedRoleId) {
+      results.push(
+        rejectedRole ? pass("不合格ロール", rejectedRole.name) : fail("不合格ロール", "不合格ロールが見つかりません。"),
+      );
+    } else {
+      results.push(pass("不合格ロール", "未設定。不合格ロールへの切り替えは省略されます。"));
+    }
 
     for (const staffRoleId of config.staffRoleIds) {
       const role = guild.roles.cache.get(staffRoleId);
-      results.push(role ? pass(`Staff role ${staffRoleId}`, role.name) : fail(`Staff role ${staffRoleId}`, "スタッフロールが見つかりません。"));
+      results.push(
+        role
+          ? pass(`スタッフロール ${staffRoleId}`, role.name)
+          : fail(`スタッフロール ${staffRoleId}`, "スタッフロールが見つかりません。"),
+      );
     }
 
     if (acceptedRole && botMember.roles.highest.position <= acceptedRole.position) {
-      results.push(fail("Role hierarchy", "Botの最上位ロールを合格ロールより上に置いてください。"));
+      results.push(fail("ロール順", "Botの最上位ロールを合格ロールより上に置いてください。"));
+    } else if (rejectedRole && botMember.roles.highest.position <= rejectedRole.position) {
+      results.push(fail("ロール順", "Botの最上位ロールを不合格ロールより上に置いてください。"));
     } else {
-      results.push(pass("Role hierarchy"));
+      results.push(pass("ロール順"));
     }
 
     const guildMissing = [PermissionsBitField.Flags.ManageRoles].filter(
       (permission) => !botMember.permissions.has(permission),
     );
     if (guildMissing.length > 0) {
-      results.push(fail("Guild permissions", `不足権限: ${formatPermissions(guildMissing)}`));
+      results.push(fail("サーバー全体のBot権限", `不足しているBot権限: ${formatPermissions(guildMissing)}`));
     } else {
-      results.push(pass("Guild permissions"));
+      results.push(pass("サーバー全体のBot権限"));
     }
 
     const profileChannel = await guild.channels.fetch(config.profileEntryChannelId);
     if (!profileChannel || !profileChannel.isTextBased() || profileChannel.isDMBased()) {
-      results.push(fail("Profile entry channel", "通常のサーバーテキストチャンネルを指定してください。"));
+      results.push(fail("応募者向けチャンネル", "通常のサーバーテキストチャンネルを指定してください。"));
     } else {
-      results.push(pass("Profile entry channel", profileChannel.name));
+      results.push(pass("応募者向けチャンネル", profileChannel.name));
       results.push(
-        checkChannelPermissions("Profile entry permissions", profileChannel, botMember, [
+        checkChannelPermissions("応募者向けチャンネルのBot権限", profileChannel, botMember, [
           PermissionsBitField.Flags.ViewChannel,
           PermissionsBitField.Flags.SendMessages,
           PermissionsBitField.Flags.EmbedLinks,
@@ -101,11 +115,11 @@ async function main(): Promise<void> {
 
     const decisionChannel = await guild.channels.fetch(config.decisionPanelChannelId);
     if (!decisionChannel || !decisionChannel.isTextBased() || decisionChannel.isDMBased()) {
-      results.push(fail("Decision panel channel", "通常のサーバーテキストチャンネルを指定してください。"));
+      results.push(fail("合否操作チャンネル", "通常のサーバーテキストチャンネルを指定してください。"));
     } else {
-      results.push(pass("Decision panel channel", decisionChannel.name));
+      results.push(pass("合否操作チャンネル", decisionChannel.name));
       results.push(
-        checkChannelPermissions("Decision panel permissions", decisionChannel, botMember, [
+        checkChannelPermissions("合否操作チャンネルのBot権限", decisionChannel, botMember, [
           PermissionsBitField.Flags.ViewChannel,
           PermissionsBitField.Flags.SendMessages,
           PermissionsBitField.Flags.EmbedLinks,
@@ -115,11 +129,11 @@ async function main(): Promise<void> {
 
     const logChannel = await guild.channels.fetch(config.interviewLogChannelId);
     if (!logChannel || !logChannel.isTextBased() || logChannel.isDMBased()) {
-      results.push(fail("Interview log channel", "通常のサーバーテキストチャンネルを指定してください。"));
+      results.push(fail("面接ログチャンネル", "通常のサーバーテキストチャンネルを指定してください。"));
     } else {
-      results.push(pass("Interview log channel", logChannel.name));
+      results.push(pass("面接ログチャンネル", logChannel.name));
       results.push(
-        checkChannelPermissions("Interview log permissions", logChannel, botMember, [
+        checkChannelPermissions("面接ログチャンネルのBot権限", logChannel, botMember, [
           PermissionsBitField.Flags.ViewChannel,
           PermissionsBitField.Flags.SendMessages,
           PermissionsBitField.Flags.EmbedLinks,
@@ -130,11 +144,11 @@ async function main(): Promise<void> {
 
     const forumChannel = await guild.channels.fetch(config.scheduleForumChannelId);
     if (!forumChannel || forumChannel.type !== ChannelType.GuildForum) {
-      results.push(fail("Schedule forum channel", "フォーラムチャンネルを指定してください。"));
+      results.push(fail("スタッフ用フォーラム", "フォーラムチャンネルを指定してください。"));
     } else {
-      results.push(pass("Schedule forum channel", forumChannel.name));
+      results.push(pass("スタッフ用フォーラム", forumChannel.name));
       results.push(
-        checkChannelPermissions("Schedule forum permissions", forumChannel, botMember, [
+        checkChannelPermissions("スタッフ用フォーラムのBot権限", forumChannel, botMember, [
           PermissionsBitField.Flags.ViewChannel,
           PermissionsBitField.Flags.SendMessages,
           PermissionsBitField.Flags.SendMessagesInThreads,
@@ -155,8 +169,8 @@ async function main(): Promise<void> {
       ] as const) {
         results.push(
           availableTagIds.has(tagId)
-            ? pass(`Forum tag ${name}`, tagId)
-            : fail(`Forum tag ${name}`, "フォーラムチャンネル内にタグIDが見つかりません。"),
+            ? pass(`フォーラムタグ ${name}`, tagId)
+            : fail(`フォーラムタグ ${name}`, "フォーラムチャンネル内にタグIDが見つかりません。"),
         );
       }
     }

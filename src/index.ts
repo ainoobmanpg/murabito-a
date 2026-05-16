@@ -9,7 +9,7 @@ async function main(): Promise<void> {
   const client = createBotClient(config, repository);
 
   const shutdown = async () => {
-    console.log("Shutting down...");
+    console.log("終了処理を開始します...");
     client.destroy();
     repository.close();
   };

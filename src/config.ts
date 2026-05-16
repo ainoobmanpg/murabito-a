@@ -15,6 +15,7 @@ export interface BotConfig {
   testAllowAllStaff: boolean;
   testSkipAcceptedRole: boolean;
   acceptedRoleId: string;
+  rejectedRoleId: string | null;
   forumTagUninterviewedId: string;
   forumTagInterviewedId: string;
   forumTagPassedId: string;
@@ -43,7 +44,7 @@ const REQUIRED_ENV = [
 function requireEnv(name: (typeof REQUIRED_ENV)[number]): string {
   const value = process.env[name]?.trim();
   if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
+    throw new Error(`必須の環境変数が未設定です: ${name}`);
   }
   return value;
 }
@@ -61,7 +62,7 @@ function parseBoolean(value: string | undefined): boolean {
 
 function validateSnowflake(name: string, value: string): void {
   if (!/^\d{15,25}$/.test(value)) {
-    throw new Error(`${name} must be a Discord snowflake ID.`);
+    throw new Error(`${name} はDiscordのID形式で設定してください。`);
   }
 }
 
@@ -71,18 +72,33 @@ function requireSnowflake(name: (typeof REQUIRED_ENV)[number]): string {
   return value;
 }
 
+function optionalSnowflake(name: string): string | null {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    return null;
+  }
+
+  validateSnowflake(name, value);
+  return value;
+}
+
 export function loadConfig(): BotConfig {
   const missing = REQUIRED_ENV.filter((name) => !process.env[name]?.trim());
   if (missing.length > 0) {
-    throw new Error(`Missing required environment variables: ${missing.join(", ")}`);
+    throw new Error(`必須の環境変数が未設定です: ${missing.join(", ")}`);
   }
 
   const staffRoleIds = parseCsvIds(requireEnv("STAFF_ROLE_IDS"));
   if (staffRoleIds.length === 0) {
-    throw new Error("STAFF_ROLE_IDS must contain at least one role ID.");
+    throw new Error("STAFF_ROLE_IDS にはスタッフロールIDを1つ以上入れてください。");
   }
   for (const roleId of staffRoleIds) {
     validateSnowflake("STAFF_ROLE_IDS", roleId);
+  }
+  const acceptedRoleId = requireSnowflake("ACCEPTED_ROLE_ID");
+  const rejectedRoleId = optionalSnowflake("REJECTED_ROLE_ID");
+  if (rejectedRoleId === acceptedRoleId) {
+    throw new Error("REJECTED_ROLE_ID は ACCEPTED_ROLE_ID と別のロールIDを指定してください。");
   }
 
   return {
@@ -97,7 +113,8 @@ export function loadConfig(): BotConfig {
     staffRoleIds,
     testAllowAllStaff: parseBoolean(process.env.TEST_ALLOW_ALL_STAFF),
     testSkipAcceptedRole: parseBoolean(process.env.TEST_SKIP_ACCEPTED_ROLE),
-    acceptedRoleId: requireSnowflake("ACCEPTED_ROLE_ID"),
+    acceptedRoleId,
+    rejectedRoleId,
     forumTagUninterviewedId: requireSnowflake("FORUM_TAG_UNINTERVIEWED_ID"),
     forumTagInterviewedId: requireSnowflake("FORUM_TAG_INTERVIEWED_ID"),
     forumTagPassedId: requireSnowflake("FORUM_TAG_PASSED_ID"),
