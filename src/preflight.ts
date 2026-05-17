@@ -5,8 +5,10 @@ import {
   PermissionsBitField,
   type GuildBasedChannel,
   type GuildMember,
+  type Role,
 } from "discord.js";
 import { loadConfig } from "./config";
+import { logSafeError } from "./utils/safeLog";
 
 interface CheckResult {
   name: string;
@@ -49,7 +51,37 @@ function checkChannelPermissions(
   return pass(name);
 }
 
-async function main(): Promise<void> {
+export function checkPrivateChannelAccess(
+  name: string,
+  channel: Pick<GuildBasedChannel, "permissionsFor">,
+  everyoneRole: Role,
+  staffRoles: Role[],
+): CheckResult[] {
+  const results: CheckResult[] = [];
+  const everyonePermissions = channel.permissionsFor(everyoneRole);
+  if (!everyonePermissions) {
+    results.push(fail(`${name}の@everyone閲覧制限`, "@everyone の権限を計算できませんでした。"));
+  } else if (everyonePermissions.has(PermissionsBitField.Flags.ViewChannel)) {
+    results.push(fail(`${name}の@everyone閲覧制限`, "@everyone が閲覧可能です。閲覧を拒否してください。"));
+  } else {
+    results.push(pass(`${name}の@everyone閲覧制限`));
+  }
+
+  for (const role of staffRoles) {
+    const permissions = channel.permissionsFor(role);
+    if (!permissions) {
+      results.push(fail(`${name}のスタッフ閲覧権限 ${role.id}`, "スタッフロールの権限を計算できませんでした。"));
+    } else if (!permissions.has(PermissionsBitField.Flags.ViewChannel)) {
+      results.push(fail(`${name}のスタッフ閲覧権限 ${role.id}`, "スタッフロールが閲覧できません。"));
+    } else {
+      results.push(pass(`${name}のスタッフ閲覧権限 ${role.id}`, role.name));
+    }
+  }
+
+  return results;
+}
+
+export async function main(): Promise<void> {
   const config = loadConfig();
   const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
   const results: CheckResult[] = [];
@@ -73,8 +105,12 @@ async function main(): Promise<void> {
       results.push(pass("不合格ロール", "未設定。不合格ロールへの切り替えは省略されます。"));
     }
 
+    const staffRoles: Role[] = [];
     for (const staffRoleId of config.staffRoleIds) {
       const role = guild.roles.cache.get(staffRoleId);
+      if (role) {
+        staffRoles.push(role);
+      }
       results.push(
         role
           ? pass(`スタッフロール ${staffRoleId}`, role.name)
@@ -125,6 +161,7 @@ async function main(): Promise<void> {
           PermissionsBitField.Flags.EmbedLinks,
         ]),
       );
+      results.push(...checkPrivateChannelAccess("合否操作チャンネル", decisionChannel, guild.roles.everyone, staffRoles));
     }
 
     const logChannel = await guild.channels.fetch(config.interviewLogChannelId);
@@ -140,6 +177,7 @@ async function main(): Promise<void> {
           PermissionsBitField.Flags.ReadMessageHistory,
         ]),
       );
+      results.push(...checkPrivateChannelAccess("面接ログチャンネル", logChannel, guild.roles.everyone, staffRoles));
     }
 
     const forumChannel = await guild.channels.fetch(config.scheduleForumChannelId);
@@ -158,6 +196,7 @@ async function main(): Promise<void> {
           PermissionsBitField.Flags.ReadMessageHistory,
         ]),
       );
+      results.push(...checkPrivateChannelAccess("スタッフ用フォーラム", forumChannel, guild.roles.everyone, staffRoles));
 
       const availableTagIds = new Set(forumChannel.availableTags.map((tag) => tag.id));
       for (const [name, tagId] of [
@@ -188,7 +227,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    logSafeError("preflight", error);
+    process.exitCode = 1;
+  });
+}

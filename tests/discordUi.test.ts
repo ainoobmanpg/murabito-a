@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { appendDiscordUpdateWarning } from "../src/discord/handlers";
 import {
   buildDecisionResultText,
   buildForumStarterMessage,
   buildInterviewLogMessage,
+  buildProfilePanelMessage,
 } from "../src/discord/ui";
 import type { Application, InterviewReportWithApplication } from "../src/types";
 
@@ -47,6 +49,15 @@ describe("buildDecisionResultText", () => {
       }),
     ).toBe("合格として記録しました。応募状態: 合格");
   });
+
+  it("adds a manual confirmation warning when Discord display updates fail after DB recording", () => {
+    expect(appendDiscordUpdateWarning("合格として記録しました。応募状態: 合格", ["面接ログ表示の更新に失敗しました"])).toBe(
+      [
+        "合格として記録しました。応募状態: 合格",
+        "注意: DBには記録済みですが、Discord表示更新に失敗しました。手動確認してください。面接ログ表示の更新に失敗しました。",
+      ].join("\n"),
+    );
+  });
 });
 
 describe("Discord embeds", () => {
@@ -70,6 +81,14 @@ describe("Discord embeds", () => {
 
     expect(embed.footer).toBeUndefined();
     expect(JSON.stringify(embed)).not.toContain("Application ID");
+  });
+
+  it("warns applicants not to enter sensitive personal information", () => {
+    const embed = buildProfilePanelMessage("村人A").embeds[0].toJSON();
+
+    expect(embed.description).toContain("住所");
+    expect(embed.description).toContain("電話番号");
+    expect(embed.description).toContain("認証情報");
   });
 
   it("does not show internal IDs on interview logs", () => {

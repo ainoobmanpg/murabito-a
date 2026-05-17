@@ -12,6 +12,7 @@ const ENV_KEYS = [
   "STAFF_ROLE_IDS",
   "TEST_ALLOW_ALL_STAFF",
   "TEST_SKIP_ACCEPTED_ROLE",
+  "NODE_ENV",
   "ACCEPTED_ROLE_ID",
   "REJECTED_ROLE_ID",
   "FORUM_TAG_UNINTERVIEWED_ID",
@@ -61,6 +62,7 @@ describe("loadConfig", () => {
     const config = loadConfig();
 
     expect(config.appName).toBe("村人A");
+    expect(config.isProduction).toBe(false);
     expect(config.guildId).toBe("222222222222222222");
     expect(config.staffRoleIds).toEqual(["777777777777777777", "888888888888888888"]);
     expect(config.testAllowAllStaff).toBe(false);
@@ -86,6 +88,22 @@ describe("loadConfig", () => {
 
     expect(config.testAllowAllStaff).toBe(true);
     expect(config.testSkipAcceptedRole).toBe(true);
+  });
+
+  it("rejects test staff bypasses in production", () => {
+    setValidEnv();
+    process.env.NODE_ENV = "production";
+    process.env.TEST_ALLOW_ALL_STAFF = "true";
+
+    expect(() => loadConfig()).toThrow("本番環境ではテスト用設定を有効にできません");
+  });
+
+  it("rejects skipped role changes in production", () => {
+    setValidEnv();
+    process.env.NODE_ENV = "production";
+    process.env.TEST_SKIP_ACCEPTED_ROLE = "true";
+
+    expect(() => loadConfig()).toThrow("本番環境ではテスト用設定を有効にできません");
   });
 
   it("allows the app name to be changed without code edits", () => {

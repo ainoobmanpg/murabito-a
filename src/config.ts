@@ -1,9 +1,11 @@
 import "dotenv/config";
 import path from "node:path";
 import { DEFAULT_APP_NAME } from "./branding";
+import { assertProductionSafeConfig, isProductionEnv, parseEnvBoolean } from "./runtimeGuards";
 
 export interface BotConfig {
   appName: string;
+  isProduction: boolean;
   discordToken: string;
   clientId: string;
   guildId: string;
@@ -56,10 +58,6 @@ function parseCsvIds(value: string): string[] {
     .filter(Boolean);
 }
 
-function parseBoolean(value: string | undefined): boolean {
-  return value?.trim().toLowerCase() === "true";
-}
-
 function validateSnowflake(name: string, value: string): void {
   if (!/^\d{15,25}$/.test(value)) {
     throw new Error(`${name} はDiscordのID形式で設定してください。`);
@@ -101,8 +99,9 @@ export function loadConfig(): BotConfig {
     throw new Error("REJECTED_ROLE_ID は ACCEPTED_ROLE_ID と別のロールIDを指定してください。");
   }
 
-  return {
+  const config: BotConfig = {
     appName: process.env.APP_NAME?.trim() || DEFAULT_APP_NAME,
+    isProduction: isProductionEnv(),
     discordToken: requireEnv("DISCORD_TOKEN"),
     clientId: requireSnowflake("CLIENT_ID"),
     guildId: requireSnowflake("GUILD_ID"),
@@ -111,8 +110,8 @@ export function loadConfig(): BotConfig {
     interviewLogChannelId: requireSnowflake("INTERVIEW_LOG_CHANNEL_ID"),
     decisionPanelChannelId: requireSnowflake("DECISION_PANEL_CHANNEL_ID"),
     staffRoleIds,
-    testAllowAllStaff: parseBoolean(process.env.TEST_ALLOW_ALL_STAFF),
-    testSkipAcceptedRole: parseBoolean(process.env.TEST_SKIP_ACCEPTED_ROLE),
+    testAllowAllStaff: parseEnvBoolean(process.env.TEST_ALLOW_ALL_STAFF),
+    testSkipAcceptedRole: parseEnvBoolean(process.env.TEST_SKIP_ACCEPTED_ROLE),
     acceptedRoleId,
     rejectedRoleId,
     forumTagUninterviewedId: requireSnowflake("FORUM_TAG_UNINTERVIEWED_ID"),
@@ -124,4 +123,6 @@ export function loadConfig(): BotConfig {
       ? path.resolve(process.env.DATABASE_PATH.trim())
       : path.resolve("data", "bot.sqlite"),
   };
+  assertProductionSafeConfig(config);
+  return config;
 }

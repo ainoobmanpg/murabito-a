@@ -87,7 +87,9 @@ function finalApplication(application: Application): boolean {
 export function buildProfilePanelMessage(appName: string) {
   const embed = new EmbedBuilder()
     .setTitle(modalTitle(appName, "プロフィール入力"))
-    .setDescription("面談希望の方は、下のボタンからプロフィールと希望日程を入力してください。")
+    .setDescription(
+      "面談希望の方は、下のボタンからプロフィールと希望日程を入力してください。住所、電話番号、本名、認証情報は入力しないでください。",
+    )
     .setColor(0x5865f2);
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -141,6 +143,7 @@ export function buildProfileModal(appName: string): ModalBuilder {
         new TextInputBuilder()
           .setCustomId("referrerOrReturn")
           .setLabel("紹介者、または出戻りかどうか")
+          .setPlaceholder("住所、電話番号、本名、認証情報は書かないでください")
           .setRequired(false)
           .setMaxLength(500)
           .setStyle(TextInputStyle.Paragraph),

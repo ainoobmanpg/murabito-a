@@ -1,15 +1,14 @@
 import { REST, Routes } from "discord.js";
 import { loadConfig } from "./config";
 import { buildCommandData } from "./commands";
-
-function parseBoolean(value: string | undefined): boolean {
-  return value?.trim().toLowerCase() === "true";
-}
+import { assertTestCommandsCanRegister, parseEnvBoolean } from "./runtimeGuards";
+import { logSafeError } from "./utils/safeLog";
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  assertTestCommandsCanRegister(config);
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
-  const includeTestCommands = parseBoolean(process.env.REGISTER_TEST_COMMANDS);
+  const includeTestCommands = parseEnvBoolean(process.env.REGISTER_TEST_COMMANDS);
   const commandData = buildCommandData({ includeTestCommands });
 
   await rest.put(Routes.applicationGuildCommands(config.clientId, config.guildId), {
@@ -24,6 +23,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error(error);
+  logSafeError("deploy_commands", error);
   process.exitCode = 1;
 });

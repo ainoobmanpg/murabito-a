@@ -15,6 +15,12 @@ npm ci
 4. Discord Developer Portalで `SERVER MEMBERS INTENT` を有効化します。
 5. Botのロールを合格ロールより上に置きます。不合格ロールを使う場合は、そのロールより上にも置きます。
 6. スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルの `@everyone` 閲覧を拒否します。
+7. 本番投入直前はSQLite DBをバックアップし、復元前検査を通します。
+
+```bash
+npm run db:backup
+npm run db:restore:check -- --file <作成されたバックアップ>
+```
 
 ## 起動前チェック
 
@@ -30,13 +36,13 @@ npm run preflight
 - Botに `ManageRoles` があること
 - 各チャンネルの種別が期待通りであること
 - 応募者向けチャンネル、面接ログ、合否操作、スタッフ用フォーラムでBotの主要権限があること
+- スタッフ用フォーラム、面接ログ、合否操作で `@everyone` が閲覧できないこと
+- `STAFF_ROLE_IDS` の各スタッフロールがスタッフ用フォーラム、面接ログ、合否操作を閲覧できること
 - フォーラムタグIDが対象フォーラムに存在すること
 
 `preflight` が完全には保証しないものもあります。
 
 - bootstrap時だけ必要な `ManageChannels`
-- スタッフロール側の閲覧可否
-- `@everyone` の閲覧拒否
 - Discord側のすべてのスレッド継承権限
 - チャンネルやロールを後から変更した場合の運用ルール違反
 
@@ -52,7 +58,7 @@ npm run deploy-commands
 
 `CLIENT_ID` はDiscord Developer PortalのApplication IDです。BotユーザーIDと混同しないでください。
 
-`/test-reset-application` はテスト用です。`REGISTER_TEST_COMMANDS=true` の場合だけ登録されます。本番サーバーでは `false` のままにしてください。
+`/test-reset-application` はテスト用です。`REGISTER_TEST_COMMANDS=true` の場合だけ登録されます。`NODE_ENV=production` では登録も実行も拒否されます。
 
 ## 起動と停止
 
@@ -73,7 +79,7 @@ npm start
 
 ## ログ確認
 
-Bot起動時に `Discordにログインしました: ...` が出ればDiscord接続は成功しています。処理中の例外は標準エラーへ出ます。
+Bot起動時に `Discordにログインしました: ...` が出ればDiscord接続は成功しています。処理中の例外は標準エラーへ出ますが、応募内容や面接メモを展開しない短い形式にしています。
 
 確認するポイント:
 

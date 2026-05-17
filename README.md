@@ -21,14 +21,17 @@
 - `CLIENT_ID` にDiscord Application IDを入れてから `npm run deploy-commands` を実行する
 - `TEST_ALLOW_ALL_STAFF=false` にする
 - `TEST_SKIP_ACCEPTED_ROLE=false` にする
+- `NODE_ENV=production` を設定する
 - Discordのロール設定で、Botのロールを合格ロールより上に置く。不合格ロールを使う場合は、そのロールより上にも置く
 - スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルは `@everyone` の閲覧を拒否し、スタッフロールとBotだけに許可する
 - `npm run preflight` を実行し、すべて `OK` になることを確認する
+- 本番投入直前に `npm run db:backup` と `npm run db:restore:check -- --file <作成されたバックアップ>` を実行する
 - SQLite DB、初期値では `./data/bot.sqlite`、をWAL込みで定期バックアップする
 - 応募者に「パスワード、住所、電話番号、本人確認書類などの個人情報は入力しない」よう案内する
 - サーバー運用する場合は、サービスの状態とログを見られるようにしておく
 
 特に `TEST_ALLOW_ALL_STAFF=true` のままだと、スタッフロールがない人でもスタッフ操作を使えてしまいます。本番では危険なので使わないでください。
+`NODE_ENV=production` では `TEST_ALLOW_ALL_STAFF=true`、`TEST_SKIP_ACCEPTED_ROLE=true`、`REGISTER_TEST_COMMANDS=true` は起動やコマンド登録時に拒否されます。
 
 詳細な運用手順は [docs/RUNBOOK.md](docs/RUNBOOK.md)、譲渡やDB移行は [docs/HANDOVER.md](docs/HANDOVER.md)、保存データと取り扱いは [SECURITY.md](SECURITY.md)、内部構成は [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) を参照してください。
 
@@ -215,7 +218,7 @@ npm run preflight
 
 このチェックでは、チャンネル種別、フォーラムタグ、スタッフロール、合格ロール、不合格ロール、Bot権限、ロール順を確認します。`NG` が出た場合は、表示された内容に合わせてDiscord側の設定を直してください。
 
-現在の `preflight` は `ManageRoles`、合否ロールとのロール階層、主要チャンネル権限、フォーラムタグを確認します。ただし、bootstrap時だけ必要な `ManageChannels`、スタッフロール側の閲覧制限、すべてのフォーラム/スレッド継承設定までは完全には保証しません。手動権限表も合わせて確認してください。
+現在の `preflight` は `ManageRoles`、合否ロールとのロール階層、主要チャンネル権限、非公開チャンネルの `@everyone` 閲覧拒否、スタッフロールの閲覧可否、フォーラムタグを確認します。ただし、bootstrap時だけ必要な `ManageChannels`、すべてのフォーラム/スレッド継承設定までは完全には保証しません。手動権限表も合わせて確認してください。
 
 ## DBバックアップと復元前検査
 
@@ -256,7 +259,7 @@ npm run deploy-commands
 
 すべてのスラッシュコマンドは実行時にスタッフロールを必須とします。ただしDiscordのコマンド一覧には非スタッフにも表示され得ます。非スタッフが実行した場合はBotが拒否します。
 
-`REGISTER_TEST_COMMANDS=true` の場合だけ、追加で `/test-reset-application user:@user` も登録されます。このコマンドはDB上の面接記録と合否記録を削除するテスト用コマンドです。本番サーバーでは登録しないでください。
+`REGISTER_TEST_COMMANDS=true` の場合だけ、追加で `/test-reset-application user:@user` も登録されます。このコマンドはDB上の面接記録と合否記録を削除するテスト用コマンドです。`NODE_ENV=production` では登録も実行も拒否されます。
 
 ## 起動
 

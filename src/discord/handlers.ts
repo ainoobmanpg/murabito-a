@@ -24,9 +24,13 @@ import {
   normalizeRequiredText,
 } from "../domain/inputs";
 import type { ApplicationRepository } from "../db";
+import { canRunTestResetCommand } from "../runtimeGuards";
+import type { ShutdownState } from "../shutdown";
+import { beginInteraction, createShutdownState, endInteraction } from "../shutdown";
 import type { Application, Decision, InterviewReportWithApplication, ProfileInput, RoleAction } from "../types";
 import { DECISIONS, RECOMMENDATIONS } from "../types";
 import { buildDiscordMessageLink, parseDiscordMessageLink } from "../utils/messageLink";
+import { logSafeError } from "../utils/safeLog";
 import { truncate } from "../utils/text";
 import {
   buildApplicationFindMessage,
@@ -45,6 +49,7 @@ interface HandlerContext {
   client: Client;
   config: BotConfig;
   repository: ApplicationRepository;
+  shutdownState: ShutdownState;
 }
 
 interface DecisionRoleResult {
@@ -52,23 +57,34 @@ interface DecisionRoleResult {
   manualNote: string | null;
 }
 
-export function createBotClient(config: BotConfig, repository: ApplicationRepository): Client {
+export function createBotClient(
+  config: BotConfig,
+  repository: ApplicationRepository,
+  shutdownState: ShutdownState = createShutdownState(),
+): Client {
   const client = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
   });
 
-  const context: HandlerContext = { client, config, repository };
+  const context: HandlerContext = { client, config, repository, shutdownState };
 
   client.once(Events.ClientReady, (readyClient) => {
     console.log(`Discordにログインしました: ${readyClient.user.tag}`);
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
+    if (!beginInteraction(shutdownState)) {
+      await safeEphemeralReply(interaction, "メンテナンス中のため、現在は新しい操作を受け付けていません。");
+      return;
+    }
+
     try {
       await handleInteraction(context, interaction);
     } catch (error) {
-      console.error(error);
+      logSafeError("interaction", error);
       await safeEphemeralReply(interaction, "処理を完了できませんでした。設定やBot権限を確認してください。");
+    } finally {
+      endInteraction(shutdownState);
     }
   });
 
@@ -124,6 +140,13 @@ async function handleCommand(context: HandlerContext, interaction: ChatInputComm
     }
 
     case "test-reset-application": {
+      if (!canRunTestResetCommand(context.config)) {
+        await interaction.reply({
+          content: "テスト用コマンドは現在の環境では実行できません。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const user = interaction.options.getUser("user", true);
       const result = context.repository.resetLatestApplicationForTest(user.id);
@@ -352,19 +375,47 @@ async function handleDecisionSubmit(
     manualNote,
   });
 
-  await updateForumThreadForApplication(context, result.application);
-  await updateInterviewLogMessage(context, {
-    ...report,
-    application: result.application,
-  });
+  const discordUpdateNotes: string[] = [];
+  try {
+    await updateForumThreadForApplication(context, result.application);
+  } catch (error) {
+    logSafeError("decision_forum_update", error, "warn");
+    discordUpdateNotes.push("フォーラム表示の更新に失敗しました");
+  }
+  try {
+    const updated = await updateInterviewLogMessage(context, {
+      ...report,
+      application: result.application,
+    });
+    if (!updated) {
+      discordUpdateNotes.push("面接ログメッセージが見つかりませんでした");
+    }
+  } catch (error) {
+    logSafeError("decision_interview_log_update", error, "warn");
+    discordUpdateNotes.push("面接ログ表示の更新に失敗しました");
+  }
 
   await interaction.editReply(
-    buildDecisionResultText({
-      decision,
-      status: result.application.status,
-      manualNote,
-    }),
+    appendDiscordUpdateWarning(
+      buildDecisionResultText({
+        decision,
+        status: result.application.status,
+        manualNote,
+      }),
+      discordUpdateNotes,
+    ),
   );
+}
+
+export function appendDiscordUpdateWarning(reply: string, discordUpdateNotes: string[]): string {
+  if (discordUpdateNotes.length === 0) {
+    return reply;
+  }
+
+  return [
+    reply,
+    `注意: DBには記録済みですが、Discord表示更新に失敗しました。手動確認してください。${discordUpdateNotes.join("。")}。`,
+  ].join("\n");
 }
 
 async function applyDecisionRoles(
@@ -549,15 +600,17 @@ async function updateForumThreadForApplication(context: HandlerContext, applicat
 async function updateInterviewLogMessage(
   context: HandlerContext,
   report: InterviewReportWithApplication,
-): Promise<void> {
+): Promise<boolean> {
   const channel = await fetchSendableChannel(context, report.logChannelId);
   const message = await channel.messages.fetch(report.logMessageId).catch(() => null);
   if (!message) {
-    return;
+    logSafeError("interview_log_message_missing", new Error("MessageNotFound"), "warn");
+    return false;
   }
 
   const latestDecision = context.repository.getLatestDecisionForApplication(report.application.id);
   await message.edit(buildInterviewLogMessage(report, context.config.guildId, latestDecision));
+  return true;
 }
 
 async function fetchForumChannel(context: HandlerContext): Promise<ForumChannel> {

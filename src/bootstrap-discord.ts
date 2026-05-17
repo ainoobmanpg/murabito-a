@@ -12,6 +12,7 @@ import {
   type TextChannel,
 } from "discord.js";
 import { DEFAULT_APP_NAME } from "./branding";
+import { logSafeError } from "./utils/safeLog";
 
 const PROFILE_CHANNEL_NAME = "応募プロフィール";
 const SCHEDULE_FORUM_NAME = "面談調整";
@@ -259,6 +260,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error(error);
+  logSafeError("bootstrap_discord", error);
   process.exitCode = 1;
 });
