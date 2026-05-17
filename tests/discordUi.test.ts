@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
+import {
+  CUSTOM_IDS,
+  decisionCancelId,
+  decisionConfirmId,
+  parseOpaqueSuffix,
+} from "../src/customIds";
 import { appendDiscordUpdateWarning, isBotPanelMessage } from "../src/discord/handlers";
 import {
+  buildDecisionConfirmationMessage,
   buildDecisionResultText,
   buildForumStarterMessage,
   buildInterviewLogMessage,
@@ -60,6 +67,41 @@ describe("buildDecisionResultText", () => {
   });
 });
 
+describe("buildDecisionConfirmationMessage", () => {
+  it("shows the target application details before the final decision button", () => {
+    const report = buildInterviewReport();
+    const message = buildDecisionConfirmationMessage({
+      report,
+      decision: "rejected",
+      guildId: "777777777777777777",
+      nonce: "confirm-123",
+      reason: "今回は見送り",
+    });
+
+    const embed = message.embeds[0].toJSON();
+    expect(embed.title).toBe("不合格の確定前確認");
+    expect(JSON.stringify(embed)).toContain("<@111111111111111111>");
+    expect(JSON.stringify(embed)).toContain("面接済");
+    expect(JSON.stringify(embed)).toContain("合格寄り");
+    expect(JSON.stringify(embed)).toContain("<@444444444444444444>");
+    expect(JSON.stringify(embed)).toContain("2026/09/02");
+    expect(JSON.stringify(embed)).toContain("今回は見送り");
+    expect(JSON.stringify(embed)).toContain(
+      "https://discord.com/channels/777777777777777777/555555555555555555/666666666666666666",
+    );
+
+    const componentJson = JSON.stringify(message.components[0].toJSON());
+    expect(componentJson).toContain(decisionConfirmId("confirm-123"));
+    expect(componentJson).toContain(decisionCancelId("confirm-123"));
+  });
+
+  it("parses only bounded confirmation nonces", () => {
+    expect(parseOpaqueSuffix(decisionConfirmId("abc-123"), CUSTOM_IDS.decisionConfirmPrefix)).toBe("abc-123");
+    expect(parseOpaqueSuffix(decisionConfirmId(""), CUSTOM_IDS.decisionConfirmPrefix)).toBeNull();
+    expect(parseOpaqueSuffix(`${CUSTOM_IDS.decisionConfirmPrefix}../secret`, CUSTOM_IDS.decisionConfirmPrefix)).toBeNull();
+  });
+});
+
 describe("Discord embeds", () => {
   const application: Application = {
     id: 123,
@@ -92,18 +134,7 @@ describe("Discord embeds", () => {
   });
 
   it("does not show internal IDs on interview logs", () => {
-    const report: InterviewReportWithApplication = {
-      id: 456,
-      applicationId: application.id,
-      interviewerUserId: "444444444444444444",
-      recommendation: "合格寄り",
-      memo: "面接メモ",
-      extraNote: null,
-      logChannelId: "555555555555555555",
-      logMessageId: "666666666666666666",
-      createdAt: "2026-05-16T00:00:00.000Z",
-      application,
-    };
+    const report = buildInterviewReport(application);
 
     const embed = buildInterviewLogMessage(report, "777777777777777777").embeds[0].toJSON();
 
@@ -136,3 +167,35 @@ describe("Discord embeds", () => {
     ).toBe(false);
   });
 });
+
+function buildInterviewReport(application: Application = buildApplication()): InterviewReportWithApplication {
+  return {
+    id: 456,
+    applicationId: application.id,
+    interviewerUserId: "444444444444444444",
+    recommendation: "合格寄り",
+    memo: "面接メモ",
+    extraNote: null,
+    logChannelId: "555555555555555555",
+    logMessageId: "666666666666666666",
+    createdAt: "2026-05-16T00:00:00.000Z",
+    application,
+  };
+}
+
+function buildApplication(): Application {
+  return {
+    id: 123,
+    discordUserId: "111111111111111111",
+    cycleNumber: 1,
+    status: "interviewed",
+    forumThreadId: "222222222222222222",
+    forumStarterMessageId: "333333333333333333",
+    serverName: "テストユーザー",
+    availability: "2026/09/02",
+    referrerOrReturn: null,
+    createdAt: "2026-05-16T00:00:00.000Z",
+    updatedAt: "2026-05-16T00:00:00.000Z",
+    decidedAt: null,
+  };
+}

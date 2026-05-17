@@ -14,9 +14,10 @@ import {
   type ModalSubmitInteraction,
   type ThreadChannel,
 } from "discord.js";
+import { randomUUID } from "node:crypto";
 import { modalTitle, panelTitle } from "../branding";
 import type { BotConfig } from "../config";
-import { CUSTOM_IDS, parseNumericSuffix } from "../customIds";
+import { CUSTOM_IDS, parseNumericSuffix, parseOpaqueSuffix } from "../customIds";
 import {
   isFinalApplicationStatus,
   normalizeAvailabilityDate,
@@ -35,6 +36,7 @@ import { logSafeError } from "../utils/safeLog";
 import { truncate } from "../utils/text";
 import {
   buildApplicationFindMessage,
+  buildDecisionConfirmationMessage,
   buildDecisionResultText,
   buildDecisionModal,
   buildDecisionPanelMessage,
@@ -51,12 +53,24 @@ interface HandlerContext {
   config: BotConfig;
   repository: ApplicationRepository;
   shutdownState: ShutdownState;
+  pendingDecisionConfirmations: Map<string, PendingDecisionConfirmation>;
 }
 
 interface DecisionRoleResult {
   roleAction: RoleAction;
   manualNote: string | null;
 }
+
+interface PendingDecisionConfirmation {
+  actorUserId: string;
+  decision: Decision;
+  interviewReportId: number;
+  messageLink: string;
+  reason: string | null;
+  createdAtMs: number;
+}
+
+const PENDING_DECISION_TTL_MS = 10 * 60 * 1000;
 
 export function createBotClient(
   config: BotConfig,
@@ -67,7 +81,13 @@ export function createBotClient(
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
   });
 
-  const context: HandlerContext = { client, config, repository, shutdownState };
+  const context: HandlerContext = {
+    client,
+    config,
+    repository,
+    shutdownState,
+    pendingDecisionConfirmations: new Map(),
+  };
 
   client.once(Events.ClientReady, (readyClient) => {
     console.log(`Discordにログインしました: ${readyClient.user.tag}`);
@@ -214,6 +234,26 @@ async function handleButton(context: HandlerContext, interaction: ButtonInteract
     }
 
     await interaction.showModal(buildInterviewModal(applicationId, context.config.appName));
+    return;
+  }
+
+  const decisionConfirmNonce = parseOpaqueSuffix(interaction.customId, CUSTOM_IDS.decisionConfirmPrefix);
+  if (decisionConfirmNonce) {
+    if (!(await ensureStaff(context, interaction))) {
+      return;
+    }
+
+    await handleDecisionConfirm(context, interaction, decisionConfirmNonce);
+    return;
+  }
+
+  const decisionCancelNonce = parseOpaqueSuffix(interaction.customId, CUSTOM_IDS.decisionCancelPrefix);
+  if (decisionCancelNonce) {
+    if (!(await ensureStaff(context, interaction))) {
+      return;
+    }
+
+    await handleDecisionCancel(context, interaction, decisionCancelNonce);
     return;
   }
 
@@ -378,16 +418,123 @@ async function handleDecisionSubmit(
     return;
   }
 
+  prunePendingDecisionConfirmations(context);
+  const nonce = randomUUID();
+  context.pendingDecisionConfirmations.set(nonce, {
+    actorUserId: interaction.user.id,
+    decision,
+    interviewReportId: report.id,
+    messageLink,
+    reason,
+    createdAtMs: Date.now(),
+  });
+
+  await interaction.editReply(
+    buildDecisionConfirmationMessage({
+      report,
+      decision,
+      guildId: context.config.guildId,
+      nonce,
+      reason,
+    }),
+  );
+}
+
+async function handleDecisionConfirm(
+  context: HandlerContext,
+  interaction: ButtonInteraction,
+  nonce: string,
+): Promise<void> {
+  prunePendingDecisionConfirmations(context);
+  const pending = context.pendingDecisionConfirmations.get(nonce);
+  if (!pending) {
+    await interaction.reply({
+      content: "確認の有効期限が切れました。合否操作パネルからもう一度やり直してください。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  if (pending.actorUserId !== interaction.user.id) {
+    await interaction.reply({
+      content: "この確認は、リンクを入力したスタッフだけが確定できます。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  context.pendingDecisionConfirmations.delete(nonce);
+  await interaction.deferUpdate();
+
+  const report = context.repository.getInterviewReportById(pending.interviewReportId);
+  if (!report) {
+    await interaction.editReply({
+      content: "対象の面接記録が見つかりませんでした。面接ログと応募状態を確認してください。",
+      embeds: [],
+      components: [],
+    });
+    return;
+  }
+
+  if (isFinalApplicationStatus(report.application.status)) {
+    await interaction.editReply({
+      content: "この応募はすでに合否確定済みです。応募履歴と面接ログを確認してください。",
+      embeds: [],
+      components: [],
+    });
+    return;
+  }
+
+  await recordConfirmedDecision(context, interaction, pending, report);
+}
+
+async function handleDecisionCancel(
+  context: HandlerContext,
+  interaction: ButtonInteraction,
+  nonce: string,
+): Promise<void> {
+  prunePendingDecisionConfirmations(context);
+  const pending = context.pendingDecisionConfirmations.get(nonce);
+  if (!pending) {
+    await interaction.reply({
+      content: "確認の有効期限が切れています。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  if (pending.actorUserId !== interaction.user.id) {
+    await interaction.reply({
+      content: "この確認は、リンクを入力したスタッフだけがキャンセルできます。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  context.pendingDecisionConfirmations.delete(nonce);
+  await interaction.update({
+    content: "合否操作をキャンセルしました。",
+    embeds: [],
+    components: [],
+  });
+}
+
+async function recordConfirmedDecision(
+  context: HandlerContext,
+  interaction: ButtonInteraction,
+  pending: PendingDecisionConfirmation,
+  report: InterviewReportWithApplication,
+): Promise<void> {
   const guild = await context.client.guilds.fetch(context.config.guildId);
   const member = await guild.members.fetch(report.application.discordUserId).catch(() => null);
-  const { roleAction, manualNote } = await applyDecisionRoles(context, decision, member, interaction.user.tag);
+  const { roleAction, manualNote } = await applyDecisionRoles(context, pending.decision, member, interaction.user.tag);
 
   const result = context.repository.recordDecision({
     interviewReportId: report.id,
-    decision,
+    decision: pending.decision,
     actorUserId: interaction.user.id,
-    reason,
-    interviewLogLink: messageLink,
+    reason: pending.reason,
+    interviewLogLink: pending.messageLink,
     roleAction,
     manualNote,
   });
@@ -412,16 +559,26 @@ async function handleDecisionSubmit(
     discordUpdateNotes.push("面接ログ表示の更新に失敗しました");
   }
 
-  await interaction.editReply(
-    appendDiscordUpdateWarning(
+  await interaction.editReply({
+    content: appendDiscordUpdateWarning(
       buildDecisionResultText({
-        decision,
+        decision: pending.decision,
         status: result.application.status,
         manualNote,
       }),
       discordUpdateNotes,
     ),
-  );
+    embeds: [],
+    components: [],
+  });
+}
+
+function prunePendingDecisionConfirmations(context: HandlerContext, nowMs = Date.now()): void {
+  for (const [nonce, pending] of context.pendingDecisionConfirmations) {
+    if (nowMs - pending.createdAtMs > PENDING_DECISION_TTL_MS) {
+      context.pendingDecisionConfirmations.delete(nonce);
+    }
+  }
 }
 
 export function appendDiscordUpdateWarning(reply: string, discordUpdateNotes: string[]): string {

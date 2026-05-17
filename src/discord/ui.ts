@@ -9,9 +9,18 @@ import {
   type APIEmbedField,
 } from "discord.js";
 import { modalTitle, panelTitle } from "../branding";
-import { CUSTOM_IDS, decisionButtonId, decisionSubmitId, interviewCreateId, interviewSubmitId } from "../customIds";
+import {
+  CUSTOM_IDS,
+  decisionButtonId,
+  decisionCancelId,
+  decisionConfirmId,
+  decisionSubmitId,
+  interviewCreateId,
+  interviewSubmitId,
+} from "../customIds";
 import type { Application, Decision, DecisionRecord, InterviewReportWithApplication } from "../types";
 import { RECOMMENDATIONS } from "../types";
+import { buildDiscordMessageLink } from "../utils/messageLink";
 import { truncate } from "../utils/text";
 
 export function statusLabel(status: Application["status"]): string {
@@ -56,6 +65,44 @@ export function buildDecisionResultText(options: {
   return lines.join("\n");
 }
 
+export function buildDecisionConfirmationMessage(options: {
+  report: InterviewReportWithApplication;
+  decision: Decision;
+  guildId: string;
+  nonce: string;
+  reason: string | null;
+}) {
+  const { report } = options;
+  const embed = new EmbedBuilder()
+    .setTitle(`${decisionLabel(options.decision)}の確定前確認`)
+    .setDescription("対象を確認してから確定してください。")
+    .setColor(decisionColor(options.decision))
+    .addFields(
+      { name: "応募者", value: `<@${report.application.discordUserId}>`, inline: true },
+      { name: "現在状態", value: statusLabel(report.application.status), inline: true },
+      { name: "推薦", value: report.recommendation, inline: true },
+      { name: "面接官", value: `<@${report.interviewerUserId}>`, inline: true },
+      { name: "面談希望日程", value: truncate(report.application.availability, 1024), inline: true },
+      { name: "サーバーで使いたい名前", value: truncate(report.application.serverName, 1024), inline: false },
+      {
+        name: "面接ログ",
+        value: buildDiscordMessageLink(options.guildId, report.logChannelId, report.logMessageId),
+        inline: false,
+      },
+      { name: "理由・メモ", value: truncate(options.reason ?? "未入力", 1024), inline: false },
+    );
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(decisionConfirmId(options.nonce))
+      .setLabel("この対象で確定")
+      .setStyle(decisionButtonStyle(options.decision)),
+    new ButtonBuilder().setCustomId(decisionCancelId(options.nonce)).setLabel("キャンセル").setStyle(ButtonStyle.Secondary),
+  );
+
+  return { embeds: [embed], components: [row] };
+}
+
 function formatManualNote(manualNote: string): string {
   const rolePrefix = "Discordロール:";
   if (manualNote.startsWith(rolePrefix)) {
@@ -77,6 +124,28 @@ function statusColor(status: Application["status"]): number {
       return 0x3498db;
     case "profile_submitted":
       return 0x95a5a6;
+  }
+}
+
+function decisionColor(decision: Decision): number {
+  switch (decision) {
+    case "passed":
+      return 0x2ecc71;
+    case "rejected":
+      return 0xe74c3c;
+    case "pending":
+      return 0xf1c40f;
+  }
+}
+
+function decisionButtonStyle(decision: Decision): ButtonStyle {
+  switch (decision) {
+    case "passed":
+      return ButtonStyle.Success;
+    case "rejected":
+      return ButtonStyle.Danger;
+    case "pending":
+      return ButtonStyle.Primary;
   }
 }
 
