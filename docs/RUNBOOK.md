@@ -1,8 +1,12 @@
 # Runbook
 
-村人Aを試験運用するときの運用手順です。本番利用はまだ推奨しません。使う場合はREADMEの本番運用前チェックも必ず確認してください。
+村人Aを試験運用または本番前確認で扱うための手順書です。日常運用の入口は [OPERATOR_GUIDE.md](OPERATOR_GUIDE.md)、運用者交代や別ホスト移行は [HANDOVER.md](HANDOVER.md) も確認してください。
+
+このBotは応募内容、面接メモ、合否理由を扱います。`.env`、Botトークン、SQLite DB、ログ、応募内容、面接メモ、公開すべきでないDiscord IDを公開場所へ載せないでください。
 
 ## 起動前
+
+いつ使うか: 初回セットアップ、本番投入前、別ホスト移行後。
 
 1. Node.js 20以上を用意します。
 2. 依存関係を入れます。
@@ -15,14 +19,21 @@ npm ci
 4. Discord Developer Portalで `SERVER MEMBERS INTENT` を有効化します。
 5. Botのロールを合格ロールより上に置きます。不合格ロールを使う場合は、そのロールより上にも置きます。
 6. スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルの `@everyone` 閲覧を拒否します。
-7. 本番投入直前はSQLite DBをバックアップし、復元前検査を通します。
+7. 本番では `NODE_ENV=production` を設定し、テスト用フラグを `false` にします。
+8. 本番投入直前はSQLite DBをバックアップし、復元前検査を通します。
 
 ```bash
 npm run db:backup
 npm run db:restore:check -- --file <作成されたバックアップ>
 ```
 
+成功の見方: `npm ci` がエラーなく終わり、`.env` の必須項目が埋まり、バックアップと復元前検査が成功します。
+
+失敗したら見るもの: Node.jsのバージョン、`.env` の必須環境変数、Discord Developer PortalのBot設定、チャンネルとロールのID、DBファイルの権限。
+
 ## 起動前チェック
+
+いつ使うか: 起動前、本番投入前、Discordの権限やロールを変えた後、合否ロール変更に失敗した後。
 
 ```bash
 npm run preflight
@@ -40,27 +51,39 @@ npm run preflight
 - `STAFF_ROLE_IDS` の各スタッフロールがスタッフ用フォーラム、面接ログ、合否操作を閲覧できること
 - フォーラムタグIDが対象フォーラムに存在すること
 
+成功の見方: すべての確認項目が `OK` になります。
+
+失敗したら見るもの: `NG` と表示された権限、ロール順、チャンネルID、タグIDをDiscord側で直してから再実行してください。
+
 `preflight` が完全には保証しないものもあります。
 
 - bootstrap時だけ必要な `ManageChannels`
 - Discord側のすべてのスレッド継承権限
 - チャンネルやロールを後から変更した場合の運用ルール違反
 
-`NG` が出たら、表示された権限、ロール順、チャンネルID、タグIDをDiscord側で直してから再実行してください。
-
 ## スラッシュコマンド登録
 
-初回起動前、または `src/commands.ts` を変更した後に実行します。
+いつ使うか: 初回起動前、または `src/commands.ts` を変更した後。
 
 ```bash
 npm run deploy-commands
 ```
 
+成功の見方: Discordで次のコマンドが使えるようになります。
+
+- `/setup-profile-panel`
+- `/setup-decision-panel`
+- `/application-find user:@user`
+
+失敗したら見るもの: `CLIENT_ID` と `GUILD_ID`、Bot招待時の `applications.commands` スコープ、Discord Developer PortalのApplication ID。
+
 `CLIENT_ID` はDiscord Developer PortalのApplication IDです。BotユーザーIDと混同しないでください。
 
-`/test-reset-application` はテスト用です。`REGISTER_TEST_COMMANDS=true` の場合だけ登録されます。`NODE_ENV=production` では登録も実行も拒否されます。
+`/test-reset-application` はテスト用です。`REGISTER_TEST_COMMANDS=true` の場合だけ登録されます。DB上の面接記録と合否記録を削除し、フォーラムタグを `未面接` に戻します。Discordに投稿済みの面接ログメッセージ自体は削除しません。`NODE_ENV=production` では登録も実行も拒否されます。
 
 ## 起動と停止
+
+いつ使うか: Botを動かすとき、設定変更後に再起動するとき。
 
 開発中:
 
@@ -75,11 +98,15 @@ npm run build
 npm start
 ```
 
-停止は実行中のプロセスに `Ctrl-C` を送ります。systemdなどで運用する場合は、サービス定義側で `npm start` または `node dist/index.js` を起動し、標準出力と標準エラーをログに保存してください。
+成功の見方: 起動ログに `Discordにログインしました: ...` が表示されます。
+
+停止方法: 実行中のプロセスに `Ctrl-C` を送ります。systemdなどで運用する場合は、サービス定義側で `npm start` または `node dist/index.js` を起動し、標準出力と標準エラーをログに保存してください。
+
+失敗したら見るもの: `npm run build` のTypeScriptエラー、`.env` の必須項目、`DISCORD_TOKEN` が最新か、旧ホストで同じBotが起動していないか。
 
 ## ログ確認
 
-Bot起動時に `Discordにログインしました: ...` が出ればDiscord接続は成功しています。処理中の例外は標準エラーへ出ますが、応募内容や面接メモを展開しない短い形式にしています。
+いつ使うか: 起動後、障害時、合否ロール変更に失敗したとき。
 
 確認するポイント:
 
@@ -88,28 +115,32 @@ Bot起動時に `Discordにログインしました: ...` が出ればDiscord接
 - ロール付与失敗時に `Botのロール位置と権限を確認してください` のメモが出ていないか
 - `preflight` の結果に `NG` がないか
 
+ログを共有するときは、トークン、ユーザーID、応募内容、面接メモをマスクしてください。ログ全文を公開場所へ貼らないでください。
+
 ## 障害時の切り分け
 
-Botが起動しない:
+### Botが起動しない
 
 - `npm ci` が完了しているか確認します。
 - `.env` の必須環境変数が空でないか確認します。
 - `DISCORD_TOKEN` が再生成済みの最新トークンか確認します。
 - `npm run build` でTypeScriptエラーがないか確認します。
+- 同じBotトークンで旧ホストが動いていないか確認します。
 
-スラッシュコマンドが出ない:
+### スラッシュコマンドが出ない
 
 - `CLIENT_ID` と `GUILD_ID` が正しいか確認します。
 - `npm run deploy-commands` を再実行します。
 - Bot招待時に `applications.commands` スコープを付けたか確認します。
 - `/test-reset-application` は `REGISTER_TEST_COMMANDS=true` の場合だけ登録されます。
 
-スタッフ操作が拒否される:
+### スタッフ操作が拒否される
 
 - 対象ユーザーに `STAFF_ROLE_IDS` のいずれかのロールが付いているか確認します。
 - `TEST_ALLOW_ALL_STAFF=false` の本番設定では、スタッフロールが必須です。
+- `TEST_ALLOW_ALL_STAFF=true` はテスト用です。本番の代替安全策として使わないでください。
 
-合否ロール変更に失敗する:
+### 合否ロール変更に失敗する
 
 - Botに `ManageRoles` があるか確認します。
 - Botの最上位ロールが合格ロール、不合格ロールより上か確認します。
@@ -117,14 +148,17 @@ Botが起動しない:
 - `REJECTED_ROLE_ID` を使う場合は、不合格ロールを指しているか確認します。
 - 対象者がサーバー内にいるか確認します。
 - Discord Developer Portalで `SERVER MEMBERS INTENT` が有効か確認します。
+- `TEST_SKIP_ACCEPTED_ROLE=true` はテスト用です。本番の代替安全策として使わないでください。
 
-フォーラム投稿やタグ更新に失敗する:
+### フォーラム投稿やタグ更新に失敗する
 
 - `SCHEDULE_FORUM_CHANNEL_ID` がフォーラムチャンネルか確認します。
 - Botに `ViewChannel`、`SendMessages`、`SendMessagesInThreads`、`CreatePublicThreads`、`ManageThreads`、`EmbedLinks`、`ReadMessageHistory` があるか確認します。
 - 各 `FORUM_TAG_*_ID` が対象フォーラムのタグIDか確認します。
 
 ## SQLiteバックアップ
+
+いつ使うか: 本番投入前、運用者交代前、別ホスト移行前、復元作業の前、定期バックアップ。
 
 SQLiteはWALモードで動作します。稼働中に `bot.sqlite` だけコピーすると、直近の変更が `bot.sqlite-wal` に残っていて不完全なバックアップになる可能性があります。
 
@@ -143,7 +177,9 @@ npm run db:backup -- --out backups
 npm run db:backup -- --out backups/murabito-a.sqlite
 ```
 
-対象DBが存在しない場合や、出力先ファイルが既に存在する場合は失敗します。成功時はバックアップ先、ファイルサイズ、復元前検査OKだけを表示します。
+成功の見方: バックアップ先、ファイルサイズ、復元前検査OKだけが表示されます。
+
+失敗したら見るもの: 対象DBが存在するか、出力先ファイルが既に存在しないか、バックアップ先ディレクトリへ書き込めるか。
 
 Botを停止して手動コピーする場合は、同じ時点の3ファイルをまとめて扱ってください。
 
@@ -160,9 +196,11 @@ chmod 700 backup
 chmod 600 backup/bot.sqlite*
 ```
 
+定期バックアップは、このリポジトリだけでは未完了です。サーバー側で自動実行、保管先、復元確認、古いバックアップの削除ルールを決めてください。
+
 ## 復元
 
-運用者の交代や別ホストへの移行を伴う復元では、[HANDOVER.md](HANDOVER.md) の移行後チェックリストも確認してください。
+いつ使うか: DB破損時、別ホスト移行時、誤操作から戻すとき。運用者の交代や別ホストへの移行を伴う復元では、[HANDOVER.md](HANDOVER.md) の移行後チェックリストも確認してください。
 
 1. Botを停止します。
 2. 現在のDBを別名で退避します。
@@ -177,12 +215,22 @@ chmod 600 backup/bot.sqlite*
 npm run db:restore:check -- --file backups/murabito-a.sqlite
 ```
 
+成功の見方: 復元前検査が `OK` になり、起動後に `/application-find` で必要な応募履歴が見えます。
+
+失敗したら見るもの: DBファイルの場所、DBファイルと親ディレクトリの権限、WALファイルが同じ時点のものか、旧ホストが停止しているか。
+
 WALファイルを含むバックアップから戻す場合は、3ファイルの整合性が取れた同じ時点のものを使ってください。
 
 ## トークン漏洩時
+
+いつ使うか: Botトークンを人に見せた、公開場所に貼った、ログや履歴に残った可能性があるとき。
 
 1. Discord Developer PortalでBotトークンを再生成します。
 2. `.env` の `DISCORD_TOKEN` を差し替えます。
 3. Botを再起動します。
 4. 古いトークンがログ、チャット、Issue、PR、履歴に残っていないか確認します。
 5. 漏洩した場所がGit履歴の場合は、履歴削除やアクセス制限を検討します。
+
+成功の見方: 新しいトークンでBotが起動し、古いトークンでは使えない状態になります。
+
+失敗したら見るもの: `.env` の差し替え漏れ、Botの再起動漏れ、別ホストに残った古い `.env`、公開場所に残った古いトークン。

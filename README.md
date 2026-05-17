@@ -4,13 +4,25 @@
 
 応募者はボタンからプロフィールを入力し、スタッフはフォーラム投稿を見ながら面接記録と合否を残せます。面接ログや合否履歴がDiscord上に残るので、あとから状況を追いやすくするための小さな運用Botです。
 
-## 重要: 現在は本番運用できません
+## 最初に読むもの
+
+非技術者の運用者は、まず [docs/OPERATOR_GUIDE.md](docs/OPERATOR_GUIDE.md) を読んでください。日常運用、やってよいこと、やってはいけないこと、困ったときに集める情報をまとめています。
+
+目的別の文書は次です。
+
+- 日常運用の入口: [docs/OPERATOR_GUIDE.md](docs/OPERATOR_GUIDE.md)
+- 起動、停止、バックアップ、障害時対応: [docs/RUNBOOK.md](docs/RUNBOOK.md)
+- 運用者交代、別ホスト移行、DB引き継ぎ: [docs/HANDOVER.md](docs/HANDOVER.md)
+- 秘密情報、保存データ、削除依頼、漏洩時対応: [SECURITY.md](SECURITY.md)
+- 内部構成とデータフロー: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+
+## 重要: 本番運用前に条件を満たしてください
 
 このリポジトリの現在の状態は、動作確認・試験運用向けです。そのまま本番サーバーで使うことは想定していません。
 
 特に、テスト用設定のまま動かすとスタッフ権限や合否ロール変更を省略できてしまうため、本番運用としては危険です。また、SQLite DBのバックアップ、Botトークン管理、監視、個人情報を入れない運用ルールなども、利用するサーバー側で整える必要があります。
 
-本番運用したい場合は、次の「本番運用前に必ず確認すること」をすべて満たしてから使ってください。
+本番運用したい場合は、次の「本番運用前に必ず確認すること」をすべて満たしてから使ってください。定期バックアップ、監視通知、常駐サービス化はこのリポジトリだけでは完了していないため、サーバー側で別途整備してください。
 
 ## 本番運用前に必ず確認すること
 
@@ -22,6 +34,7 @@
 - `TEST_ALLOW_ALL_STAFF=false` にする
 - `TEST_SKIP_ACCEPTED_ROLE=false` にする
 - `NODE_ENV=production` を設定する
+- `REGISTER_TEST_COMMANDS=false` にする
 - Discordのロール設定で、Botのロールを合格ロールより上に置く。不合格ロールを使う場合は、そのロールより上にも置く
 - スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルは `@everyone` の閲覧を拒否し、スタッフロールとBotだけに許可する
 - `npm run preflight` を実行し、すべて `OK` になることを確認する
@@ -32,8 +45,6 @@
 
 特に `TEST_ALLOW_ALL_STAFF=true` のままだと、スタッフロールがない人でもスタッフ操作を使えてしまいます。本番では危険なので使わないでください。
 `NODE_ENV=production` では `TEST_ALLOW_ALL_STAFF=true`、`TEST_SKIP_ACCEPTED_ROLE=true`、`REGISTER_TEST_COMMANDS=true` は起動やコマンド登録時に拒否されます。
-
-詳細な運用手順は [docs/RUNBOOK.md](docs/RUNBOOK.md)、譲渡やDB移行は [docs/HANDOVER.md](docs/HANDOVER.md)、保存データと取り扱いは [SECURITY.md](SECURITY.md)、内部構成は [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) を参照してください。
 
 ## できること
 
