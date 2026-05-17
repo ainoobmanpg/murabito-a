@@ -223,9 +223,9 @@ export function buildProfileModal(appName: string): ModalBuilder {
         new TextInputBuilder()
           .setCustomId("availability")
           .setLabel("面談希望日程")
-          .setPlaceholder("例: 2026/09/02、2026年9月2日、9月2日")
+          .setPlaceholder("例: 9/2 20時、土日夜、未定")
           .setRequired(true)
-          .setMaxLength(30)
+          .setMaxLength(200)
           .setStyle(TextInputStyle.Short),
       ),
       new ActionRowBuilder<TextInputBuilder>().addComponents(

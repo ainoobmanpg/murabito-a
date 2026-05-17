@@ -22,6 +22,8 @@ const RECOMMENDATION_ALIASES = new Map<string, Recommendation>([
   ["consult", "要相談"],
 ]);
 
+const MAX_AVAILABILITY_LENGTH = 200;
+
 function formatDate(year: number, month: number, day: number): string | null {
   const date = new Date(Date.UTC(year, month - 1, day));
   if (
@@ -52,8 +54,11 @@ export function normalizeOptionalText(value: string | null | undefined): string 
   return normalizeRequiredText(value);
 }
 
-export function normalizeAvailabilityDate(value: string, baseDate = new Date()): string | null {
+export function normalizeAvailability(value: string, baseDate = new Date()): string | null {
   const normalized = value.normalize("NFKC").trim();
+  if (normalized.length === 0 || normalized.length > MAX_AVAILABILITY_LENGTH) {
+    return null;
+  }
 
   const fullDateMatch =
     normalized.match(/^(\d{4})(\d{2})(\d{2})$/) ??
@@ -67,7 +72,7 @@ export function normalizeAvailabilityDate(value: string, baseDate = new Date()):
     normalized.match(/^(\d{1,2})[\/.\-](\d{1,2})$/) ??
     normalized.match(/^(\d{1,2})月\s*(\d{1,2})日?$/);
   if (!partialDateMatch) {
-    return null;
+    return normalized;
   }
 
   const month = Number(partialDateMatch[1]);

@@ -20,7 +20,7 @@ import type { BotConfig } from "../config";
 import { CUSTOM_IDS, parseNumericSuffix, parseOpaqueSuffix } from "../customIds";
 import {
   isFinalApplicationStatus,
-  normalizeAvailabilityDate,
+  normalizeAvailability,
   normalizeOptionalText,
   normalizeRecommendation,
   normalizeRequiredText,
@@ -308,10 +308,10 @@ async function handleProfileSubmit(context: HandlerContext, interaction: ModalSu
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const serverName = normalizeRequiredText(interaction.fields.getTextInputValue("serverName"));
-  const availability = normalizeAvailabilityDate(interaction.fields.getTextInputValue("availability"));
+  const availability = normalizeAvailability(interaction.fields.getTextInputValue("availability"));
   if (!serverName || !availability) {
     await interaction.editReply(
-      "名前は空白以外で、面談希望日程は日付として入力してください。例: 2026/09/02、2026年9月2日、9月2日",
+      "名前と面談希望日程は空白以外で入力してください。日程は複数候補、曜日、時間帯、未定も使えます。",
     );
     return;
   }
