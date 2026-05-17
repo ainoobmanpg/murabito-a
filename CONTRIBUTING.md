@@ -19,6 +19,7 @@ cp .env.example .env
 
 ```bash
 npm run setup -- --check-only
+npm audit --audit-level=high --omit=dev
 npm test
 npm run build
 ```
@@ -28,6 +29,12 @@ Discord権限や実サーバー設定に関わる変更では、必要に応じ�
 ```bash
 npm run preflight
 ```
+
+## 依存更新とCI
+
+CIでは `npm test`、`npm audit --audit-level=high --omit=dev`、`npm run build` を実行します。Dependabotはnpm依存を週1回確認します。
+
+依存更新PRでは、少なくとも通常の確認コマンドを通し、Discord APIやSQLite周辺の更新なら影響範囲のテストも確認してください。
 
 ## 秘密情報の扱い
 

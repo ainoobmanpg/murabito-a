@@ -1,3 +1,4 @@
+import { PermissionFlagsBits } from "discord.js";
 import { describe, expect, it } from "vitest";
 import { buildCommandData } from "../src/commands";
 
@@ -12,5 +13,14 @@ describe("buildCommandData", () => {
     const names = buildCommandData({ includeTestCommands: true }).map((command) => command.name);
 
     expect(names).toContain("test-reset-application");
+  });
+
+  it("sets Discord-side default permissions on staff commands", () => {
+    const commands = buildCommandData({ includeTestCommands: true });
+
+    for (const command of commands) {
+      expect(command.dm_permission).toBe(false);
+      expect(command.default_member_permissions).toBe(PermissionFlagsBits.ManageGuild.toString());
+    }
   });
 });

@@ -22,6 +22,8 @@
 
 通常の応募、面接、合否操作はDiscord上のボタンとスラッシュコマンドで行います。SQLite DBを直接開いて編集しないでください。
 
+`/setup-profile-panel` と `/setup-decision-panel` は、同じチャンネルの直近にBotが投稿した既存パネルがあれば更新します。古いパネルが離れた場所に残っている場合は、手動で削除するか技術者へ相談してください。
+
 ## 応募から合否までの流れ
 
 1. スタッフが `/setup-profile-panel` で応募者向けパネルを出します。
@@ -118,6 +120,8 @@ OKの見方: バックアップ先のファイル名、ファイルサイズ、�
 OKの見方: Discordで `/setup-profile-panel`、`/setup-decision-panel`、`/application-find` が使えるようになります。
 
 止めて相談する表示: `CLIENT_ID` や `GUILD_ID` のエラー、権限エラー、`REGISTER_TEST_COMMANDS=true` のまま本番へ登録しようとしている場合。
+
+補足: スタッフ向けスラッシュコマンドはDiscord側の初期表示制限として `Manage Server` 権限を要求します。スタッフロールにこの権限を付けない運用では、Discordの「連携サービス」設定でスタッフロールへコマンド利用権限を調整してください。Bot側のスタッフ判定は引き続き `STAFF_ROLE_IDS` で行います。
 
 ## バックアップ確認
 

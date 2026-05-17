@@ -1,13 +1,25 @@
-import { SlashCommandBuilder, type RESTPostAPIChatInputApplicationCommandsJSONBody } from "discord.js";
+import {
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+  type RESTPostAPIChatInputApplicationCommandsJSONBody,
+} from "discord.js";
+
+const STAFF_COMMAND_DEFAULT_PERMISSIONS = PermissionFlagsBits.ManageGuild;
+
+function staffCommandBuilder(): SlashCommandBuilder {
+  return new SlashCommandBuilder()
+    .setDMPermission(false)
+    .setDefaultMemberPermissions(STAFF_COMMAND_DEFAULT_PERMISSIONS);
+}
 
 const productionCommandBuilders = [
-  new SlashCommandBuilder()
+  staffCommandBuilder()
     .setName("setup-profile-panel")
     .setDescription("プロフィール入力パネルを応募者向けチャンネルへ投稿します。"),
-  new SlashCommandBuilder()
+  staffCommandBuilder()
     .setName("setup-decision-panel")
     .setDescription("合否操作パネルをスタッフ向けチャンネルへ投稿します。"),
-  new SlashCommandBuilder()
+  staffCommandBuilder()
     .setName("application-find")
     .setDescription("指定ユーザーの応募履歴を確認します。")
     .addUserOption((option) =>
@@ -16,7 +28,7 @@ const productionCommandBuilders = [
 ];
 
 const testCommandBuilders = [
-  new SlashCommandBuilder()
+  staffCommandBuilder()
     .setName("test-reset-application")
     .setDescription("テスト用: 指定ユーザーの最新応募を面接前の状態に戻します。")
     .addUserOption((option) =>

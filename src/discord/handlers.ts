@@ -14,6 +14,7 @@ import {
   type ModalSubmitInteraction,
   type ThreadChannel,
 } from "discord.js";
+import { modalTitle, panelTitle } from "../branding";
 import type { BotConfig } from "../config";
 import { CUSTOM_IDS, parseNumericSuffix } from "../customIds";
 import {
@@ -116,16 +117,32 @@ async function handleCommand(context: HandlerContext, interaction: ChatInputComm
     case "setup-profile-panel": {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const channel = await fetchSendableChannel(context, context.config.profileEntryChannelId);
-      await channel.send(buildProfilePanelMessage(context.config.appName));
-      await interaction.editReply("プロフィール入力パネルを投稿しました。");
+      const result = await upsertPanelMessage(
+        context,
+        channel,
+        buildProfilePanelMessage(context.config.appName),
+        modalTitle(context.config.appName, "プロフィール入力"),
+      );
+      await interaction.editReply(
+        result === "updated"
+          ? "既存のプロフィール入力パネルを更新しました。"
+          : "プロフィール入力パネルを投稿しました。",
+      );
       return;
     }
 
     case "setup-decision-panel": {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const channel = await fetchSendableChannel(context, context.config.decisionPanelChannelId);
-      await channel.send(buildDecisionPanelMessage(context.config.appName));
-      await interaction.editReply("合否操作パネルを投稿しました。");
+      const result = await upsertPanelMessage(
+        context,
+        channel,
+        buildDecisionPanelMessage(context.config.appName),
+        panelTitle(context.config.appName, "合否操作パネル"),
+      );
+      await interaction.editReply(
+        result === "updated" ? "既存の合否操作パネルを更新しました。" : "合否操作パネルを投稿しました。",
+      );
       return;
     }
 
@@ -629,6 +646,37 @@ async function fetchSendableChannel(context: HandlerContext, channelId: string):
   }
 
   return channel as GuildTextBasedChannel;
+}
+
+type PanelUpsertResult = "created" | "updated";
+type PanelMessageOptions = ReturnType<typeof buildProfilePanelMessage> | ReturnType<typeof buildDecisionPanelMessage>;
+interface PanelMessageCandidate {
+  author: { id: string };
+  embeds: readonly { title: string | null }[];
+}
+
+async function upsertPanelMessage(
+  context: HandlerContext,
+  channel: GuildTextBasedChannel,
+  message: PanelMessageOptions,
+  title: string,
+): Promise<PanelUpsertResult> {
+  const botUserId = context.client.user?.id;
+  if (botUserId) {
+    const recentMessages = await channel.messages.fetch({ limit: 50 });
+    const existing = recentMessages.find((candidate) => isBotPanelMessage(candidate, botUserId, title));
+    if (existing) {
+      await existing.edit(message);
+      return "updated";
+    }
+  }
+
+  await channel.send(message);
+  return "created";
+}
+
+export function isBotPanelMessage(message: PanelMessageCandidate, botUserId: string, title: string): boolean {
+  return message.author.id === botUserId && message.embeds.some((embed) => embed.title === title);
 }
 
 async function ensureStaff(

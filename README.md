@@ -37,6 +37,7 @@
 - `REGISTER_TEST_COMMANDS=false` にする
 - Discordのロール設定で、Botのロールを合格ロールより上に置く。不合格ロールを使う場合は、そのロールより上にも置く
 - スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルは `@everyone` の閲覧を拒否し、スタッフロールとBotだけに許可する
+- スタッフ向けスラッシュコマンドはDiscord側の初期表示制限として `Manage Server` 権限を要求します。必要に応じてDiscordの「連携サービス」設定でスタッフロールへコマンド利用権限を調整してください
 - `npm run preflight` を実行し、すべて `OK` になることを確認する
 - 本番投入直前に `npm run db:backup` と `npm run db:restore:check -- --file <作成されたバックアップ>` を実行する
 - SQLite DB、初期値では `./data/bot.sqlite`、をWAL込みで定期バックアップする
@@ -288,6 +289,8 @@ npm run deploy-commands
 
 すべてのスラッシュコマンドは実行時にスタッフロールを必須とします。ただしDiscordのコマンド一覧には非スタッフにも表示され得ます。非スタッフが実行した場合はBotが拒否します。
 
+スタッフ向けスラッシュコマンドには、Discord側のデフォルト権限として `Manage Server` を設定しています。これはコマンド一覧での露出を減らすための補助で、最終的なスタッフ判定は `.env` の `STAFF_ROLE_IDS` によるBot側チェックです。スタッフロールに `Manage Server` を付けない運用では、Discordの「連携サービス」設定で対象コマンドをスタッフロールへ許可してください。
+
 `REGISTER_TEST_COMMANDS=true` の場合だけ、追加で `/test-reset-application user:@user` も登録されます。このコマンドはDB上の面接記録と合否記録を削除するテスト用コマンドです。`NODE_ENV=production` では登録も実行も拒否されます。
 
 ## 起動
@@ -328,11 +331,11 @@ REGISTER_TEST_COMMANDS=true
 
 `/setup-profile-panel`
 
-応募者向けのプロフィール入力パネルを投稿します。
+応募者向けのプロフィール入力パネルを投稿します。同じチャンネルの直近メッセージにBotが投稿した既存パネルがある場合は、新規投稿ではなく既存パネルを更新します。
 
 `/setup-decision-panel`
 
-スタッフ向けの合否操作パネルを投稿します。
+スタッフ向けの合否操作パネルを投稿します。同じチャンネルの直近メッセージにBotが投稿した既存パネルがある場合は、新規投稿ではなく既存パネルを更新します。
 
 `/application-find user:@user`
 
@@ -374,6 +377,12 @@ npm ci
 
 ```bash
 npm test
+```
+
+本番依存の脆弱性確認:
+
+```bash
+npm audit --audit-level=high --omit=dev
 ```
 
 ビルド:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendDiscordUpdateWarning } from "../src/discord/handlers";
+import { appendDiscordUpdateWarning, isBotPanelMessage } from "../src/discord/handlers";
 import {
   buildDecisionResultText,
   buildForumStarterMessage,
@@ -110,5 +110,29 @@ describe("Discord embeds", () => {
     expect(embed.footer).toBeUndefined();
     expect(JSON.stringify(embed)).not.toContain("Interview Report ID");
     expect(JSON.stringify(embed)).not.toContain("Application ID");
+  });
+
+  it("matches existing bot panel messages by title", () => {
+    expect(
+      isBotPanelMessage(
+        {
+          author: { id: "bot-user" },
+          embeds: [{ title: "村人A - プロフィール入力" }, { title: "別の表示" }],
+        },
+        "bot-user",
+        "村人A - プロフィール入力",
+      ),
+    ).toBe(true);
+
+    expect(
+      isBotPanelMessage(
+        {
+          author: { id: "other-user" },
+          embeds: [{ title: "村人A - プロフィール入力" }],
+        },
+        "bot-user",
+        "村人A - プロフィール入力",
+      ),
+    ).toBe(false);
   });
 });

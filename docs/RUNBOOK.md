@@ -104,6 +104,10 @@ npm run deploy-commands
 
 `CLIENT_ID` はDiscord Developer PortalのApplication IDです。BotユーザーIDと混同しないでください。
 
+スタッフ向けスラッシュコマンドには、Discord側のデフォルト権限として `Manage Server` を設定しています。これは非スタッフのコマンド一覧露出を減らす補助です。スタッフロールに `Manage Server` を付けない運用では、Discordのサーバー設定の「連携サービス」から対象コマンドをスタッフロールへ許可してください。Bot側の `STAFF_ROLE_IDS` による実行時チェックは残っています。
+
+`/setup-profile-panel` と `/setup-decision-panel` は、同じチャンネルの直近50件にBotが投稿した同種パネルがあれば新規投稿ではなく編集します。古いパネルがそれより前に残っている場合や別チャンネルへ移した場合は、不要な古いパネルを手動で削除してください。
+
 `/test-reset-application` はテスト用です。`REGISTER_TEST_COMMANDS=true` の場合だけ登録されます。DB上の面接記録と合否記録を削除し、フォーラムタグを `未面接` に戻します。Discordに投稿済みの面接ログメッセージ自体は削除しません。`NODE_ENV=production` では登録も実行も拒否されます。
 
 ## 起動と停止
@@ -128,6 +132,20 @@ npm start
 停止方法: 実行中のプロセスに `Ctrl-C` を送ります。systemdなどで運用する場合は、サービス定義側で `npm start` または `node dist/index.js` を起動し、標準出力と標準エラーをログに保存してください。
 
 失敗したら見るもの: `npm run build` のTypeScriptエラー、`.env` の必須項目、`DISCORD_TOKEN` が最新か、旧ホストで同じBotが起動していないか。
+
+## 依存更新と脆弱性確認
+
+いつ使うか: 本番投入前、依存更新PRの確認時、Discord.jsやSQLite周辺を更新した後。
+
+```bash
+npm audit --audit-level=high --omit=dev
+```
+
+成功の見方: high以上の本番依存脆弱性が検出されず、コマンドが終了コード0で終わります。
+
+失敗したら見るもの: 脆弱性の対象パッケージ、修正可能なバージョン、Discord Botの実行経路で影響するかどうか。`npm audit fix` を使う場合も、`npm test` と `npm run build` を通してから反映してください。
+
+Dependabotはnpm依存を週1回確認します。更新PRでは通常のCIに加えて、Discord API、SQLite、環境変数、権限周りの挙動が変わっていないか確認してください。
 
 ## ログ確認
 
