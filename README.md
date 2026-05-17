@@ -358,6 +358,7 @@ REGISTER_TEST_COMMANDS=true
 `/application-find user:@user`
 
 指定したユーザーの応募履歴を確認します。
+この操作は応募内容を含まない監査ログとして、実行者、対象者、結果件数、実行日時をSQLite DBに保存します。
 
 `/application-resync user:@user`
 
@@ -428,6 +429,13 @@ npm run build
 ```
 
 実行データは初期設定では `./data/bot.sqlite` に保存されます。
+
+削除依頼や保存期間レビューで、応募内容や面接メモを出さずに対象件数だけ確認する場合:
+
+```bash
+npm run privacy:inspect -- --user <DiscordユーザーID>
+npm run privacy:inspect -- --older-than-days 180
+```
 
 ## ライセンス
 

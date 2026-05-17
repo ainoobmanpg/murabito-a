@@ -31,7 +31,7 @@ interface CountRow {
 }
 
 const DEFAULT_BACKUP_DIR = "backups";
-const LATEST_RESTORE_SCHEMA_VERSION = 3;
+const LATEST_RESTORE_SCHEMA_VERSION = 4;
 const SQLITE_EXTENSIONS = new Set([".sqlite", ".db", ".sqlite3"]);
 const BACKUP_FILE_PATTERN = /^murabito-a-\d{8}-\d{6}\.sqlite$/;
 
@@ -93,6 +93,7 @@ const REQUIRED_SCHEMA: Record<string, string[]> = {
     "last_seen_at",
     "resolved_at",
   ],
+  access_audit_logs: ["id", "action", "actor_user_id", "target_user_id", "result_count", "created_at"],
 };
 
 export function defaultDatabasePath(): string {
@@ -269,7 +270,10 @@ function getSchemaVersion(db: Database.Database): number {
 }
 
 function isMigratableMissingTable(tableName: string, schemaVersion: number): boolean {
-  return tableName === "discord_sync_issues" && schemaVersion < 3;
+  if (tableName === "discord_sync_issues" && schemaVersion < 3) {
+    return true;
+  }
+  return tableName === "access_audit_logs" && schemaVersion < 4;
 }
 
 function quoteIdentifier(identifier: string): string {

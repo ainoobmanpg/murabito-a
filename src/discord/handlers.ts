@@ -184,6 +184,12 @@ async function handleCommand(context: HandlerContext, interaction: ChatInputComm
     case "application-find": {
       const user = interaction.options.getUser("user", true);
       const applications = context.repository.listApplicationsForUser(user.id);
+      context.repository.recordAccessAuditLog({
+        action: "application_find",
+        actorUserId: interaction.user.id,
+        targetUserId: user.id,
+        resultCount: applications.length,
+      });
       await interaction.reply({
         ...buildApplicationFindMessage(applications, context.config.guildId),
         flags: MessageFlags.Ephemeral,

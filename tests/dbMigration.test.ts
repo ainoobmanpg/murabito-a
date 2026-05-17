@@ -14,7 +14,7 @@ describe("DB schema migrations", () => {
     }
   });
 
-  it("migrates existing DBs to user_version 3 and preserves old decisions", () => {
+  it("migrates existing DBs to user_version 4 and preserves old decisions", () => {
     const tempDir = makeTempDir();
     const dbPath = path.join(tempDir, "bot.sqlite");
     createVersion0Database(dbPath);
@@ -23,11 +23,15 @@ describe("DB schema migrations", () => {
     const repository = new ApplicationRepository(db);
 
     try {
-      expect(db.pragma("user_version", { simple: true })).toBe(3);
+      expect(db.pragma("user_version", { simple: true })).toBe(4);
       const syncIssueTable = db
         .prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table' AND name = 'discord_sync_issues'")
         .get() as { count: number };
       expect(syncIssueTable.count).toBe(1);
+      const auditTable = db
+        .prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table' AND name = 'access_audit_logs'")
+        .get() as { count: number };
+      expect(auditTable.count).toBe(1);
 
       const oldDecision = repository.getLatestDecisionForApplication(1);
       expect(oldDecision?.roleAction).toBe("no_role_change");
@@ -62,7 +66,7 @@ describe("DB schema migrations", () => {
     const db = openDatabase(path.join(tempDir, "bot.sqlite"));
 
     try {
-      expect(db.pragma("user_version", { simple: true })).toBe(3);
+      expect(db.pragma("user_version", { simple: true })).toBe(4);
     } finally {
       db.close();
     }

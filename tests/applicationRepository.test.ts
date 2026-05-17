@@ -379,6 +379,31 @@ describe("ApplicationRepository", () => {
     ]);
   });
 
+  it("records application history access without applicant content", () => {
+    const profile = repository.upsertProfile("999999999999999999", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: "Bob",
+    });
+
+    const audit = repository.recordAccessAuditLog({
+      action: "application_find",
+      actorUserId: "111111111111111111",
+      targetUserId: profile.application.discordUserId,
+      resultCount: 1,
+    });
+
+    expect(audit.action).toBe("application_find");
+    expect(audit.actorUserId).toBe("111111111111111111");
+    expect(audit.targetUserId).toBe("999999999999999999");
+    expect(audit.resultCount).toBe(1);
+    expect(repository.listRecentAccessAuditLogs()).toEqual([audit]);
+    const raw = db.prepare("SELECT * FROM access_audit_logs WHERE id = ?").get(audit.id) as Record<string, unknown>;
+    expect(Object.values(raw)).not.toContain("Alice");
+    expect(Object.values(raw)).not.toContain("Monday");
+    expect(Object.values(raw)).not.toContain("Bob");
+  });
+
   it("returns null when resetting a user without applications", () => {
     expect(repository.resetLatestApplicationForTest("missing-user")).toBeNull();
   });

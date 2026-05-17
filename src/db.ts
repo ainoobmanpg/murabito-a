@@ -19,7 +19,8 @@ import type {
 
 type SqliteDatabase = Database.Database;
 const SQL_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-const LATEST_SCHEMA_VERSION = 3;
+const LATEST_SCHEMA_VERSION = 4;
+const ACCESS_AUDIT_ACTION_VALUES = ["application_find"] as const;
 const ROLE_ACTION_VALUES = [
   "accepted_role_added",
   "accepted_role_already_present",
@@ -89,6 +90,26 @@ interface DiscordSyncIssueRow {
   resolved_at: string | null;
 }
 
+interface AccessAuditLogRow {
+  id: number;
+  action: AccessAuditAction;
+  actor_user_id: string;
+  target_user_id: string;
+  result_count: number;
+  created_at: string;
+}
+
+export type AccessAuditAction = (typeof ACCESS_AUDIT_ACTION_VALUES)[number];
+
+export interface AccessAuditLog {
+  id: number;
+  action: AccessAuditAction;
+  actorUserId: string;
+  targetUserId: string;
+  resultCount: number;
+  createdAt: string;
+}
+
 export interface AddInterviewReportInput {
   applicationId: number;
   interviewerUserId: string;
@@ -127,6 +148,13 @@ export interface MarkDiscordSyncIssueInput {
   target: DiscordSyncTarget;
   reason: DiscordSyncReason;
   detail?: string | null;
+}
+
+export interface RecordAccessAuditLogInput {
+  action: AccessAuditAction;
+  actorUserId: string;
+  targetUserId: string;
+  resultCount: number;
 }
 
 function mapApplication(row: ApplicationRow): Application {
@@ -186,6 +214,17 @@ function mapDiscordSyncIssue(row: DiscordSyncIssueRow): DiscordSyncIssue {
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at,
     resolvedAt: row.resolved_at,
+  };
+}
+
+function mapAccessAuditLog(row: AccessAuditLogRow): AccessAuditLog {
+  return {
+    id: row.id,
+    action: row.action,
+    actorUserId: row.actor_user_id,
+    targetUserId: row.target_user_id,
+    resultCount: row.result_count,
+    createdAt: row.created_at,
   };
 }
 
@@ -290,6 +329,21 @@ function applySchema(db: SqliteDatabase): void {
 
     CREATE INDEX IF NOT EXISTS idx_discord_sync_issues_open
       ON discord_sync_issues (application_id, resolved_at, target);
+
+    CREATE TABLE IF NOT EXISTS access_audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      action TEXT NOT NULL CHECK (action IN (${ACCESS_AUDIT_ACTION_VALUES.map((value) => `'${value}'`).join(", ")})),
+      actor_user_id TEXT NOT NULL,
+      target_user_id TEXT NOT NULL,
+      result_count INTEGER NOT NULL CHECK (result_count >= 0),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_access_audit_logs_created_at
+      ON access_audit_logs (created_at DESC, id DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_access_audit_logs_actor
+      ON access_audit_logs (actor_user_id, created_at DESC, id DESC);
   `);
   migrateSchema(db);
 }
@@ -304,6 +358,9 @@ function migrateSchema(db: SqliteDatabase): void {
   }
   if (currentVersion < 3) {
     migrateToVersion3(db);
+  }
+  if (currentVersion < 4) {
+    migrateToVersion4(db);
   }
 }
 
@@ -385,6 +442,28 @@ function migrateToVersion3(db: SqliteDatabase): void {
   setSchemaVersion(db, 3);
 }
 
+function migrateToVersion4(db: SqliteDatabase): void {
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS access_audit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        action TEXT NOT NULL CHECK (action IN (${ACCESS_AUDIT_ACTION_VALUES.map((value) => `'${value}'`).join(", ")})),
+        actor_user_id TEXT NOT NULL,
+        target_user_id TEXT NOT NULL,
+        result_count INTEGER NOT NULL CHECK (result_count >= 0),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_access_audit_logs_created_at
+        ON access_audit_logs (created_at DESC, id DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_access_audit_logs_actor
+        ON access_audit_logs (actor_user_id, created_at DESC, id DESC);
+    `);
+    setSchemaVersion(db, 4);
+  })();
+}
+
 export class ApplicationRepository {
   public constructor(private readonly db: SqliteDatabase) {}
 
@@ -430,6 +509,39 @@ export class ApplicationRepository {
       .all(discordUserId) as ApplicationRow[];
 
     return rows.map(mapApplication);
+  }
+
+  public recordAccessAuditLog(input: RecordAccessAuditLogInput): AccessAuditLog {
+    const result = this.db
+      .prepare(
+        `
+          INSERT INTO access_audit_logs (
+            action,
+            actor_user_id,
+            target_user_id,
+            result_count
+          )
+          VALUES (?, ?, ?, ?)
+        `,
+      )
+      .run(input.action, input.actorUserId, input.targetUserId, input.resultCount);
+
+    return this.requireAccessAuditLog(Number(result.lastInsertRowid));
+  }
+
+  public listRecentAccessAuditLogs(limit = 20): AccessAuditLog[] {
+    const rows = this.db
+      .prepare(
+        `
+          SELECT *
+          FROM access_audit_logs
+          ORDER BY created_at DESC, id DESC
+          LIMIT ?
+        `,
+      )
+      .all(limit) as AccessAuditLogRow[];
+
+    return rows.map(mapAccessAuditLog);
   }
 
   public upsertProfile(discordUserId: string, input: ProfileInput): UpsertProfileResult {
@@ -871,5 +983,16 @@ export class ApplicationRepository {
     }
 
     return mapDiscordSyncIssue(row);
+  }
+
+  private requireAccessAuditLog(auditLogId: number): AccessAuditLog {
+    const row = this.db
+      .prepare("SELECT * FROM access_audit_logs WHERE id = ?")
+      .get(auditLogId) as AccessAuditLogRow | undefined;
+    if (!row) {
+      throw new Error(`監査ログが見つかりません: ${auditLogId}`);
+    }
+
+    return mapAccessAuditLog(row);
   }
 }
