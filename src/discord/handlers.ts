@@ -36,6 +36,7 @@ import { logSafeError } from "../utils/safeLog";
 import { truncate } from "../utils/text";
 import {
   buildApplicationFindMessage,
+  buildApplicationResyncResultText,
   buildDecisionConfirmationMessage,
   buildDecisionResultText,
   buildDecisionModal,
@@ -71,6 +72,12 @@ interface PendingDecisionConfirmation {
 }
 
 const PENDING_DECISION_TTL_MS = 10 * 60 * 1000;
+
+class ForumReferenceUnavailableError extends Error {
+  public constructor() {
+    super("既存のフォーラム投稿を取得できませんでした。重複防止のため、新しいスレッドは作成していません。");
+  }
+}
 
 export function createBotClient(
   config: BotConfig,
@@ -173,6 +180,12 @@ async function handleCommand(context: HandlerContext, interaction: ChatInputComm
         ...buildApplicationFindMessage(applications, context.config.guildId),
         flags: MessageFlags.Ephemeral,
       });
+      return;
+    }
+
+    case "application-resync": {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      await handleApplicationResync(context, interaction);
       return;
     }
 
@@ -316,6 +329,93 @@ async function handleProfileSubmit(context: HandlerContext, interaction: ModalSu
     result.isNewApplication
       ? "プロフィールを受け付けました。スタッフ用フォーラムに投稿しました。"
       : "プロフィールを更新しました。スタッフ用フォーラムも更新しました。",
+  );
+}
+
+async function handleApplicationResync(
+  context: HandlerContext,
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
+  const user = interaction.options.getUser("user", false);
+  const interviewLogLink = interaction.options.getString("interview-log-link", false)?.trim() ?? null;
+  if ((!user && !interviewLogLink) || (user && interviewLogLink)) {
+    await interaction.editReply("応募者または面接ログリンクのどちらか一方を指定してください。");
+    return;
+  }
+
+  let application: Application;
+  let interviewReport: InterviewReportWithApplication | null = null;
+
+  if (interviewLogLink) {
+    const parsedLink = parseDiscordMessageLink(interviewLogLink);
+    if (!parsedLink) {
+      await interaction.editReply("メッセージリンクの形式が正しくありません。");
+      return;
+    }
+    if (parsedLink.guildId !== context.config.guildId || parsedLink.channelId !== context.config.interviewLogChannelId) {
+      await interaction.editReply("面接ログチャンネルのメッセージリンクを入力してください。");
+      return;
+    }
+
+    interviewReport = context.repository.getInterviewReportByLog(parsedLink.channelId, parsedLink.messageId);
+    if (!interviewReport) {
+      await interaction.editReply("この面接ログは記録として見つかりませんでした。リンクが正しいか確認してください。");
+      return;
+    }
+    application = interviewReport.application;
+  } else if (user) {
+    const latestApplication = context.repository.listApplicationsForUser(user.id)[0];
+    if (!latestApplication) {
+      await interaction.editReply("このユーザーの応募データは見つかりませんでした。");
+      return;
+    }
+    application = latestApplication;
+    interviewReport = context.repository.getLatestInterviewReportForApplication(application.id);
+  } else {
+    await interaction.editReply("応募者または面接ログリンクのどちらか一方を指定してください。");
+    return;
+  }
+
+  const notes: string[] = [];
+  let forumSynced = false;
+  let interviewLogSynced = false;
+
+  try {
+    application = await updateForumThreadForApplication(context, application, { createIfMissing: false });
+    forumSynced = true;
+  } catch (error) {
+    logSafeError("application_resync_forum_update", error, "warn");
+    notes.push(
+      error instanceof ForumReferenceUnavailableError
+        ? "既存フォーラム投稿を取得できませんでした"
+        : "フォーラム表示の更新に失敗しました",
+    );
+  }
+
+  if (interviewReport) {
+    try {
+      interviewLogSynced = await updateInterviewLogMessage(context, {
+        ...interviewReport,
+        application,
+      });
+      if (!interviewLogSynced) {
+        notes.push("面接ログメッセージが見つかりませんでした");
+      }
+    } catch (error) {
+      logSafeError("application_resync_interview_log_update", error, "warn");
+      notes.push("面接ログ表示の更新に失敗しました");
+    }
+  } else {
+    notes.push("面接記録はまだありません");
+  }
+
+  await interaction.editReply(
+    buildApplicationResyncResultText({
+      application,
+      forumSynced,
+      interviewLogSynced,
+      notes,
+    }),
   );
 }
 
@@ -744,14 +844,27 @@ async function createForumThread(context: HandlerContext, application: Applicati
   return updatedApplication;
 }
 
-async function updateForumThreadForApplication(context: HandlerContext, application: Application): Promise<Application> {
+async function updateForumThreadForApplication(
+  context: HandlerContext,
+  application: Application,
+  options: { createIfMissing?: boolean } = {},
+): Promise<Application> {
+  const createIfMissing = options.createIfMissing ?? true;
   if (!application.forumThreadId) {
     return createForumThread(context, application);
   }
 
-  const channel = await context.client.channels.fetch(application.forumThreadId).catch(() => null);
+  const channel = await context.client.channels.fetch(application.forumThreadId).catch(() => {
+    if (createIfMissing) {
+      return null;
+    }
+    throw new ForumReferenceUnavailableError();
+  });
   if (!channel?.isThread()) {
-    return createForumThread(context, application);
+    if (createIfMissing) {
+      return createForumThread(context, application);
+    }
+    throw new ForumReferenceUnavailableError();
   }
 
   const thread = channel as ThreadChannel;

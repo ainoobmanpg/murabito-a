@@ -499,6 +499,30 @@ export class ApplicationRepository {
     };
   }
 
+  public getLatestInterviewReportForApplication(applicationId: number): InterviewReportWithApplication | null {
+    const row = this.db
+      .prepare(
+        `
+          SELECT *
+          FROM interview_reports
+          WHERE application_id = ?
+          ORDER BY id DESC
+          LIMIT 1
+        `,
+      )
+      .get(applicationId) as InterviewReportRow | undefined;
+
+    if (!row) {
+      return null;
+    }
+
+    const report = mapInterviewReport(row);
+    return {
+      ...report,
+      application: this.requireApplication(report.applicationId),
+    };
+  }
+
   public getInterviewReportByLog(
     logChannelId: string,
     logMessageId: string,

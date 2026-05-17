@@ -7,6 +7,7 @@ import {
 } from "../src/customIds";
 import { appendDiscordUpdateWarning, isBotPanelMessage } from "../src/discord/handlers";
 import {
+  buildApplicationResyncResultText,
   buildDecisionConfirmationMessage,
   buildDecisionResultText,
   buildForumStarterMessage,
@@ -99,6 +100,27 @@ describe("buildDecisionConfirmationMessage", () => {
     expect(parseOpaqueSuffix(decisionConfirmId("abc-123"), CUSTOM_IDS.decisionConfirmPrefix)).toBe("abc-123");
     expect(parseOpaqueSuffix(decisionConfirmId(""), CUSTOM_IDS.decisionConfirmPrefix)).toBeNull();
     expect(parseOpaqueSuffix(`${CUSTOM_IDS.decisionConfirmPrefix}../secret`, CUSTOM_IDS.decisionConfirmPrefix)).toBeNull();
+  });
+});
+
+describe("buildApplicationResyncResultText", () => {
+  it("summarizes successful and failed resync targets without internal IDs", () => {
+    expect(
+      buildApplicationResyncResultText({
+        application: buildApplication(),
+        forumSynced: true,
+        interviewLogSynced: false,
+        notes: ["面接記録はまだありません"],
+      }),
+    ).toBe(
+      [
+        "<@111111111111111111> の応募を再同期しました。",
+        "応募状態: 面接済",
+        "フォーラム投稿: 更新済み",
+        "面接ログ: 未更新",
+        "確認: 面接記録はまだありません。",
+      ].join("\n"),
+    );
   });
 });
 

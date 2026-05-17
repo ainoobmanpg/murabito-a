@@ -149,6 +149,37 @@ describe("ApplicationRepository", () => {
     expect(found?.application.id).toBe(profile.application.id);
   });
 
+  it("finds the latest interview report for an application", () => {
+    const profile = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-1",
+      recommendation: "保留",
+      memo: "First report.",
+      extraNote: null,
+      logChannelId: "log-channel",
+      logMessageId: "message-1",
+    });
+    const latestReport = repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-2",
+      recommendation: "合格寄り",
+      memo: "Second report.",
+      extraNote: null,
+      logChannelId: "log-channel",
+      logMessageId: "message-2",
+    });
+
+    const found = repository.getLatestInterviewReportForApplication(profile.application.id);
+
+    expect(found?.id).toBe(latestReport.id);
+    expect(found?.logMessageId).toBe("message-2");
+  });
+
   it("rejects new interview reports for finalized applications", () => {
     const profile = repository.upsertProfile("user-1", {
       serverName: "Alice",

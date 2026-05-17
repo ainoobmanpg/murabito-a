@@ -65,6 +65,26 @@ export function buildDecisionResultText(options: {
   return lines.join("\n");
 }
 
+export function buildApplicationResyncResultText(options: {
+  application: Application;
+  forumSynced: boolean;
+  interviewLogSynced: boolean;
+  notes: string[];
+}): string {
+  const lines = [
+    `<@${options.application.discordUserId}> の応募を再同期しました。`,
+    `応募状態: ${statusLabel(options.application.status)}`,
+    `フォーラム投稿: ${options.forumSynced ? "更新済み" : "未更新"}`,
+    `面接ログ: ${options.interviewLogSynced ? "更新済み" : "未更新"}`,
+  ];
+
+  if (options.notes.length > 0) {
+    lines.push(`確認: ${options.notes.join("。")}。`);
+  }
+
+  return lines.join("\n");
+}
+
 export function buildDecisionConfirmationMessage(options: {
   report: InterviewReportWithApplication;
   decision: Decision;

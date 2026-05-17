@@ -286,6 +286,7 @@ npm run deploy-commands
 - `/setup-profile-panel`
 - `/setup-decision-panel`
 - `/application-find user:@user`
+- `/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>`
 
 すべてのスラッシュコマンドは実行時にスタッフロールを必須とします。ただしDiscordのコマンド一覧には非スタッフにも表示され得ます。非スタッフが実行した場合はBotが拒否します。
 
@@ -341,6 +342,14 @@ REGISTER_TEST_COMMANDS=true
 
 指定したユーザーの応募履歴を確認します。
 
+`/application-resync user:@user`
+
+指定したユーザーの最新応募について、DB上の状態からフォーラム投稿と最新面接ログを再更新します。Discord APIの一時失敗などで表示が古い場合に使います。
+
+`/application-resync interview-log-link:<面接ログリンク>`
+
+指定した面接ログに紐づく応募について、フォーラム投稿とその面接ログ表示を再更新します。応募者か面接ログリンクのどちらか一方だけを指定してください。DB上の応募状態や合否記録は変更しません。既存フォーラム参照が取れない場合は、重複防止のため新しいスレッドは作らず、手動確認を促します。
+
 `/test-reset-application user:@user`
 
 テスト用です。指定したユーザーの最新応募から面接記録と合否記録を削除し、面接前の状態に戻します。本番では登録しないか、厳しく利用制限してください。
@@ -352,6 +361,7 @@ REGISTER_TEST_COMMANDS=true
 - 面接官はフォーラム投稿のボタンから面接記録を作成します。
 - 合否操作では、面接ログチャンネルに投稿された面接ログのメッセージリンクを入力します。
 - モーダル送信だけでは確定せず、対象確認画面の「この対象で確定」を押したときにDB記録とロール変更を行います。
+- Discord側の表示更新に失敗した場合は、`/application-resync` でフォーラム投稿と面接ログ表示だけを再同期できます。
 - 合格時は合格ロールを付与し、`REJECTED_ROLE_ID` があれば不合格ロールを外します。
 - 不合格時は合格ロールを外し、`REJECTED_ROLE_ID` があれば不合格ロールを付与します。
 - 保留では合格/不合格ロールを変更しません。必要なら手動で確認してください。

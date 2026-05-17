@@ -99,6 +99,7 @@ npm run deploy-commands
 - `/setup-profile-panel`
 - `/setup-decision-panel`
 - `/application-find user:@user`
+- `/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>`
 
 失敗したら見るもの: `CLIENT_ID` と `GUILD_ID`、Bot招待時の `applications.commands` スコープ、Discord Developer PortalのApplication ID。
 
@@ -109,6 +110,8 @@ npm run deploy-commands
 `/setup-profile-panel` と `/setup-decision-panel` は、同じチャンネルの直近50件にBotが投稿した同種パネルがあれば新規投稿ではなく編集します。古いパネルがそれより前に残っている場合や別チャンネルへ移した場合は、不要な古いパネルを手動で削除してください。
 
 合否操作は、面接ログリンクの入力後に対象確認画面を出します。確認はBotプロセス内で短時間だけ保持されるため、期限切れやBot再起動後は合否操作パネルから再入力してください。
+
+Discord APIの一時失敗などでフォーラム投稿や面接ログ表示が古い場合は、`/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>` を実行します。応募者か面接ログリンクのどちらか一方だけを指定します。既存フォーラム参照が取得できない場合、Botは重複スレッドを作らず未更新として返します。チャンネル権限、削除済みスレッド、移動済みスレッドを確認してください。
 
 `/test-reset-application` はテスト用です。`REGISTER_TEST_COMMANDS=true` の場合だけ登録されます。DB上の面接記録と合否記録を削除し、フォーラムタグを `未面接` に戻します。Discordに投稿済みの面接ログメッセージ自体は削除しません。`NODE_ENV=production` では登録も実行も拒否されます。
 

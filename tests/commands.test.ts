@@ -6,13 +6,27 @@ describe("buildCommandData", () => {
   it("excludes test commands by default", () => {
     const names = buildCommandData().map((command) => command.name);
 
-    expect(names).toEqual(["setup-profile-panel", "setup-decision-panel", "application-find"]);
+    expect(names).toEqual([
+      "setup-profile-panel",
+      "setup-decision-panel",
+      "application-find",
+      "application-resync",
+    ]);
   });
 
   it("includes test commands when explicitly requested", () => {
     const names = buildCommandData({ includeTestCommands: true }).map((command) => command.name);
 
     expect(names).toContain("test-reset-application");
+  });
+
+  it("allows application resync by user or interview log link", () => {
+    const command = buildCommandData().find((candidate) => candidate.name === "application-resync");
+
+    expect(command?.options?.map((option) => [option.name, option.required])).toEqual([
+      ["user", false],
+      ["interview-log-link", false],
+    ]);
   });
 
   it("sets Discord-side default permissions on staff commands", () => {

@@ -25,6 +25,18 @@ const productionCommandBuilders = [
     .addUserOption((option) =>
       option.setName("user").setDescription("確認したい応募者").setRequired(true),
     ),
+  staffCommandBuilder()
+    .setName("application-resync")
+    .setDescription("応募フォーラムと面接ログのDiscord表示を再同期します。")
+    .addUserOption((option) =>
+      option.setName("user").setDescription("最新応募を再同期する応募者").setRequired(false),
+    )
+    .addStringOption((option) =>
+      option
+        .setName("interview-log-link")
+        .setDescription("再同期する面接ログのメッセージリンク")
+        .setRequired(false),
+    ),
 ];
 
 const testCommandBuilders = [
