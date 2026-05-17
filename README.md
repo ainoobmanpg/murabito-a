@@ -30,7 +30,7 @@
 
 特に `TEST_ALLOW_ALL_STAFF=true` のままだと、スタッフロールがない人でもスタッフ操作を使えてしまいます。本番では危険なので使わないでください。
 
-詳細な運用手順は [docs/RUNBOOK.md](docs/RUNBOOK.md)、保存データと取り扱いは [SECURITY.md](SECURITY.md)、内部構成は [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) を参照してください。
+詳細な運用手順は [docs/RUNBOOK.md](docs/RUNBOOK.md)、譲渡やDB移行は [docs/HANDOVER.md](docs/HANDOVER.md)、保存データと取り扱いは [SECURITY.md](SECURITY.md)、内部構成は [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) を参照してください。
 
 ## できること
 
@@ -217,6 +217,29 @@ npm run preflight
 
 現在の `preflight` は `ManageRoles`、合否ロールとのロール階層、主要チャンネル権限、フォーラムタグを確認します。ただし、bootstrap時だけ必要な `ManageChannels`、スタッフロール側の閲覧制限、すべてのフォーラム/スレッド継承設定までは完全には保証しません。手動権限表も合わせて確認してください。
 
+## DBバックアップと復元前検査
+
+SQLite DBのバックアップは次で作成できます。`DATABASE_PATH` が未指定なら `./data/bot.sqlite` を読み、既定では `backups/murabito-a-YYYYMMDD-HHMMSS.sqlite` に出力します。
+
+```bash
+npm run db:backup
+```
+
+出力先を指定する場合は、ディレクトリまたは `.sqlite` ファイルを渡します。
+
+```bash
+npm run db:backup -- --out backups
+npm run db:backup -- --out backups/murabito-a.sqlite
+```
+
+バックアップや移行前にDBファイルを機械チェックする場合は次を使います。復元でDBを上書きするコマンドではありません。
+
+```bash
+npm run db:restore:check -- --file backups/murabito-a.sqlite
+```
+
+これらのコマンドはDiscordの必須環境変数を読みません。標準出力には応募内容、面接メモ、Discord IDを出さない方針ですが、バックアップファイル自体は秘密情報として扱ってください。
+
 ## スラッシュコマンド登録
 
 初回起動前、またはコマンド内容を変えた後に実行します。
@@ -297,7 +320,7 @@ REGISTER_TEST_COMMANDS=true
 - 不合格時は合格ロールを外し、`REJECTED_ROLE_ID` があれば不合格ロールを付与します。
 - 保留では合格/不合格ロールを変更しません。必要なら手動で確認してください。
 - 通常のDiscord表示には、応募IDや面接記録IDなどの内部IDを出しません。調査が必要な場合は、管理者が記録とメッセージリンクを確認してください。
-- SQLiteはWALモードで動作します。稼働中に `bot.sqlite` だけをコピーしないでください。バックアップ手順は [docs/RUNBOOK.md](docs/RUNBOOK.md) を参照してください。
+- SQLiteはWALモードで動作します。稼働中に `bot.sqlite` だけをコピーしないでください。`npm run db:backup` または [docs/RUNBOOK.md](docs/RUNBOOK.md) の手順を使ってください。
 
 ## セキュリティ注意
 

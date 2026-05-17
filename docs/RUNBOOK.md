@@ -122,7 +122,24 @@ Botが起動しない:
 
 SQLiteはWALモードで動作します。稼働中に `bot.sqlite` だけコピーすると、直近の変更が `bot.sqlite-wal` に残っていて不完全なバックアップになる可能性があります。
 
-推奨手順1: Bot停止後に3ファイルをまとめてコピーします。
+運用者の交代や別ホストへの移行を伴う場合は、詳細な引き継ぎ手順を [HANDOVER.md](HANDOVER.md) で確認してください。
+
+推奨手順: `better-sqlite3` のバックアップAPIを使う `db:backup` を実行します。`DATABASE_PATH` が未指定なら `data/bot.sqlite` を対象にし、既定では `backups/murabito-a-YYYYMMDD-HHMMSS.sqlite` へ出力します。
+
+```bash
+npm run db:backup
+```
+
+出力先を指定する場合は、ディレクトリまたは `.sqlite` ファイルを渡します。
+
+```bash
+npm run db:backup -- --out backups
+npm run db:backup -- --out backups/murabito-a.sqlite
+```
+
+対象DBが存在しない場合や、出力先ファイルが既に存在する場合は失敗します。成功時はバックアップ先、ファイルサイズ、復元前検査OKだけを表示します。
+
+Botを停止して手動コピーする場合は、同じ時点の3ファイルをまとめて扱ってください。
 
 ```bash
 cp data/bot.sqlite backup/bot.sqlite
@@ -130,13 +147,7 @@ cp data/bot.sqlite-wal backup/bot.sqlite-wal 2>/dev/null || true
 cp data/bot.sqlite-shm backup/bot.sqlite-shm 2>/dev/null || true
 ```
 
-推奨手順2: SQLiteの `.backup` を使います。
-
-```bash
-sqlite3 data/bot.sqlite ".backup 'backup/bot.sqlite'"
-```
-
-保管先はスタッフ以外が読めない権限にしてください。
+保管先はスタッフ以外が読めない権限にしてください。バックアップファイルには応募内容と面接情報が含まれます。
 
 ```bash
 chmod 700 backup
@@ -145,11 +156,20 @@ chmod 600 backup/bot.sqlite*
 
 ## 復元
 
+運用者の交代や別ホストへの移行を伴う復元では、[HANDOVER.md](HANDOVER.md) の移行後チェックリストも確認してください。
+
 1. Botを停止します。
 2. 現在のDBを別名で退避します。
-3. バックアップした `bot.sqlite`、必要に応じて `bot.sqlite-wal`、`bot.sqlite-shm` を `DATABASE_PATH` の場所へ戻します。
-4. Botを起動します。
-5. `/application-find` などで必要な応募履歴が見えるか確認します。
+3. 戻す予定のDBを検査します。
+4. バックアップした `bot.sqlite`、必要に応じて `bot.sqlite-wal`、`bot.sqlite-shm` を `DATABASE_PATH` の場所へ戻します。
+5. Botを起動します。
+6. `/application-find` などで必要な応募履歴が見えるか確認します。
+
+復元前検査は次で実行します。このコマンドはDBを上書きしません。
+
+```bash
+npm run db:restore:check -- --file backups/murabito-a.sqlite
+```
 
 WALファイルを含むバックアップから戻す場合は、3ファイルの整合性が取れた同じ時点のものを使ってください。
 

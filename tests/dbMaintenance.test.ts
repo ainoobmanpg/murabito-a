@@ -1,0 +1,170 @@
+import Database from "better-sqlite3";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { openDatabase } from "../src/db";
+import { backupDatabase, checkRestoreFile } from "../src/scripts/dbMaintenance";
+
+describe("DB maintenance scripts", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("backs up a SQLite DB into the requested directory", async () => {
+    const tempDir = makeTempDir();
+    const sourcePath = path.join(tempDir, "bot.sqlite");
+    const backupDir = path.join(tempDir, "backups");
+    const db = openDatabase(sourcePath);
+    db.prepare(
+      `
+        INSERT INTO applications (discord_user_id, cycle_number, status, server_name, availability)
+        VALUES (?, ?, ?, ?, ?)
+      `,
+    ).run("user-1", 1, "profile_submitted", "Alice", "Monday");
+    db.close();
+
+    const result = await backupDatabase({
+      databasePath: sourcePath,
+      out: backupDir,
+      now: new Date(2026, 0, 2, 3, 4, 5),
+    });
+
+    expect(result.outputPath).toBe(path.join(backupDir, "murabito-a-20260102-030405.sqlite"));
+    expect(result.sizeBytes).toBeGreaterThan(0);
+    expect(result.check.ok).toBe(true);
+    expect(fs.existsSync(result.outputPath)).toBe(true);
+  });
+
+  it("backs up a WAL-mode DB while another connection is open", async () => {
+    const tempDir = makeTempDir();
+    const sourcePath = path.join(tempDir, "bot.sqlite");
+    const outputPath = path.join(tempDir, "live-backup.sqlite");
+    const db = openDatabase(sourcePath);
+    db.prepare(
+      `
+        INSERT INTO applications (discord_user_id, cycle_number, status, server_name, availability)
+        VALUES (?, ?, ?, ?, ?)
+      `,
+    ).run("user-1", 1, "profile_submitted", "Alice", "Monday");
+
+    try {
+      const result = await backupDatabase({
+        databasePath: sourcePath,
+        out: outputPath,
+      });
+
+      expect(result.check.ok).toBe(true);
+      expect(checkRestoreFile(outputPath).ok).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("accepts a backed up DB in restore check", async () => {
+    const tempDir = makeTempDir();
+    const sourcePath = path.join(tempDir, "bot.sqlite");
+    const outputPath = path.join(tempDir, "backup.sqlite");
+    openDatabase(sourcePath).close();
+
+    await backupDatabase({
+      databasePath: sourcePath,
+      out: outputPath,
+    });
+
+    const result = checkRestoreFile(outputPath);
+
+    expect(result.ok).toBe(true);
+    expect(result.errors).toEqual([]);
+  });
+
+  it("fails backup when source DB does not exist", async () => {
+    const tempDir = makeTempDir();
+
+    await expect(
+      backupDatabase({
+        databasePath: path.join(tempDir, "missing.sqlite"),
+        out: path.join(tempDir, "backup.sqlite"),
+      }),
+    ).rejects.toThrow("対象DBが存在しません。");
+  });
+
+  it("fails restore check when required tables are missing", () => {
+    const tempDir = makeTempDir();
+    const filePath = path.join(tempDir, "empty.sqlite");
+    const db = new Database(filePath);
+    db.exec("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)");
+    db.close();
+
+    const result = checkRestoreFile(filePath);
+
+    expect(result.ok).toBe(false);
+    expect(result.errors).toContain("必須テーブル applications がありません。");
+  });
+
+  it("does not include stored text values in restore check errors", () => {
+    const tempDir = makeTempDir();
+    const filePath = path.join(tempDir, "partial.sqlite");
+    const db = new Database(filePath);
+    db.exec(`
+      CREATE TABLE applications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        discord_user_id TEXT NOT NULL,
+        cycle_number INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        forum_thread_id TEXT,
+        forum_starter_message_id TEXT,
+        server_name TEXT NOT NULL,
+        availability TEXT NOT NULL,
+        referrer_or_return TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        decided_at TEXT
+      )
+    `);
+    db.prepare(
+      `
+        INSERT INTO applications (
+          discord_user_id,
+          cycle_number,
+          status,
+          server_name,
+          availability,
+          referrer_or_return,
+          created_at,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+    ).run(
+      "999999999999999999",
+      1,
+      "profile_submitted",
+      "応募者の秘密の名前",
+      "秘密の日程メモ",
+      "秘密の紹介情報",
+      "2026-01-01T00:00:00.000Z",
+      "2026-01-01T00:00:00.000Z",
+    );
+    db.close();
+
+    const result = checkRestoreFile(filePath);
+    const output = result.errors.join("\n");
+
+    expect(result.ok).toBe(false);
+    expect(output).not.toContain("999999999999999999");
+    expect(output).not.toContain("応募者の秘密の名前");
+    expect(output).not.toContain("秘密の日程メモ");
+    expect(output).not.toContain("秘密の紹介情報");
+  });
+
+  function makeTempDir(): string {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "murabito-a-db-maintenance-"));
+    tempDirs.push(tempDir);
+    return tempDir;
+  }
+});
