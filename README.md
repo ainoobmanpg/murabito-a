@@ -22,7 +22,7 @@
 
 特に、テスト用設定のまま動かすとスタッフ権限や合否ロール変更を省略できてしまうため、本番運用としては危険です。また、SQLite DBのバックアップ、Botトークン管理、監視、個人情報を入れない運用ルールなども、利用するサーバー側で整える必要があります。
 
-本番運用したい場合は、次の「本番運用前に必ず確認すること」をすべて満たしてから使ってください。定期バックアップ、監視通知、常駐サービス化はこのリポジトリだけでは完了していないため、サーバー側で別途整備してください。
+本番運用したい場合は、次の「本番運用前に必ず確認すること」をすべて満たしてから使ってください。定期バックアップとsystemd常駐運用の例は [deploy/systemd](deploy/systemd) にありますが、監視通知、オフサイト保管、実サーバーの権限設定はサーバー側で別途整備してください。
 
 ## 本番運用前に必ず確認すること
 
@@ -40,9 +40,9 @@
 - スタッフ向けスラッシュコマンドはDiscord側の初期表示制限として `Manage Server` 権限を要求します。必要に応じてDiscordの「連携サービス」設定でスタッフロールへコマンド利用権限を調整してください
 - `npm run preflight` を実行し、すべて `OK` になることを確認する
 - 本番投入直前に `npm run db:backup` と `npm run db:restore:check -- --file <作成されたバックアップ>` を実行する
-- SQLite DB、初期値では `./data/bot.sqlite`、をWAL込みで定期バックアップする
+- SQLite DB、初期値では `./data/bot.sqlite`、を `npm run db:backup -- --keep 30` またはsystemd timerで定期バックアップする
 - 応募者に「パスワード、住所、電話番号、本人確認書類などの個人情報は入力しない」よう案内する
-- サーバー運用する場合は、サービスの状態とログを見られるようにしておく
+- サーバー運用する場合は、systemdなどでサービスの状態とログを見られるようにしておく
 
 特に `TEST_ALLOW_ALL_STAFF=true` のままだと、スタッフロールがない人でもスタッフ操作を使えてしまいます。本番では危険なので使わないでください。
 `NODE_ENV=production` では `TEST_ALLOW_ALL_STAFF=true`、`TEST_SKIP_ACCEPTED_ROLE=true`、`REGISTER_TEST_COMMANDS=true` は起動やコマンド登録時に拒否されます。
@@ -273,6 +273,12 @@ npm run db:backup -- --out backups
 npm run db:backup -- --out backups/murabito-a.sqlite
 ```
 
+生成済みバックアップの保持世代を指定する場合は `--keep` を使います。削除対象は `murabito-a-YYYYMMDD-HHMMSS.sqlite` 形式で自動生成されたバックアップだけです。
+
+```bash
+npm run db:backup -- --out backups --keep 30
+```
+
 バックアップや移行前にDBファイルを機械チェックする場合は次を使います。復元でDBを上書きするコマンドではありません。
 
 ```bash
@@ -317,6 +323,8 @@ npm run dev
 npm run build
 npm start
 ```
+
+サーバーで常駐運用する場合は、systemdの例を [deploy/systemd](deploy/systemd) に置いています。`.env`、DB、バックアップ先のパスと権限を実サーバーに合わせて確認してから使ってください。
 
 ## テスト用の楽な設定
 

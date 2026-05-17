@@ -137,7 +137,40 @@ npm start
 
 成功の見方: 起動ログに `Discordにログインしました: ...` が表示されます。
 
-停止方法: 実行中のプロセスに `Ctrl-C` を送ります。systemdなどで運用する場合は、サービス定義側で `npm start` または `node dist/index.js` を起動し、標準出力と標準エラーをログに保存してください。
+手元で起動した場合の停止方法: 実行中のプロセスに `Ctrl-C` を送ります。
+
+サーバーで常駐運用する場合は、[../deploy/systemd](../deploy/systemd) の例を使い、実サーバーのパスに合わせて `WorkingDirectory`、`ExecStart`、`EnvironmentFile`、`DATABASE_PATH` を確認します。例では次の配置を想定しています。
+
+- アプリ: `/opt/murabito-a`
+- 環境変数: `/etc/murabito-a/murabito-a.env`
+- SQLite DB: `/var/lib/murabito-a/bot.sqlite`
+- バックアップ先: `/var/backups/murabito-a`
+
+導入例:
+
+```bash
+sudo install -d -o murabito-a -g murabito-a -m 700 /etc/murabito-a /var/lib/murabito-a /var/backups/murabito-a
+sudo install -o root -g murabito-a -m 640 .env /etc/murabito-a/murabito-a.env
+sudo sh -c "printf '\nNODE_ENV=production\nDATABASE_PATH=/var/lib/murabito-a/bot.sqlite\n' >> /etc/murabito-a/murabito-a.env"
+sudo cp deploy/systemd/murabito-a.service /etc/systemd/system/
+sudo cp deploy/systemd/murabito-a-backup.service /etc/systemd/system/
+sudo cp deploy/systemd/murabito-a-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now murabito-a.service
+sudo systemctl enable --now murabito-a-backup.timer
+```
+
+unitの `ExecStart` は `NODE_ENV=production` と `DATABASE_PATH=/var/lib/murabito-a/bot.sqlite` を明示します。`.env` をコピーした場合も、サービスを有効化する前に `/etc/murabito-a/murabito-a.env` のテスト用フラグとDBパスを確認してください。
+
+systemdでの確認、再起動、停止:
+
+```bash
+sudo systemctl status murabito-a.service
+sudo systemctl restart murabito-a.service
+sudo systemctl stop murabito-a.service
+```
+
+二重起動を避けるため、同じBotトークンと同じDBを使うプロセスは1つだけにしてください。新ホストで有効化する前に旧ホストの `npm start`、systemdサービス、tmux、Dockerなどが停止していることを確認します。
 
 失敗したら見るもの: `npm run build` のTypeScriptエラー、`.env` の必須項目、`DISCORD_TOKEN` が最新か、旧ホストで同じBotが起動していないか。
 
@@ -167,6 +200,14 @@ Dependabotはnpm依存を週1回確認します。更新PRでは通常のCIに�
 - `preflight` の結果に `NG` がないか
 
 ログを共有するときは、トークン、ユーザーID、応募内容、面接メモをマスクしてください。ログ全文を公開場所へ貼らないでください。
+
+systemd運用時は次を確認します。
+
+```bash
+sudo journalctl -u murabito-a.service -n 100 --no-pager
+sudo journalctl -u murabito-a-backup.service -n 100 --no-pager
+sudo systemctl list-timers murabito-a-backup.timer
+```
 
 ## 障害時の切り分け
 
@@ -228,9 +269,15 @@ npm run db:backup -- --out backups
 npm run db:backup -- --out backups/murabito-a.sqlite
 ```
 
+保持世代を指定する場合は `--keep` を使います。次の例では、バックアップ成功後に同じディレクトリ内の自動生成バックアップを新しい順に30世代だけ残します。手動で置いた別名ファイルは削除対象にしません。
+
+```bash
+npm run db:backup -- --out backups --keep 30
+```
+
 成功の見方: バックアップ先、ファイルサイズ、復元前検査OKだけが表示されます。
 
-失敗したら見るもの: 対象DBが存在するか、出力先ファイルが既に存在しないか、バックアップ先ディレクトリへ書き込めるか。
+失敗したら見るもの: 対象DBが存在するか、出力先ファイルが既に存在しないか、バックアップ先ディレクトリへ書き込めるか、`--keep` が1以上の整数か。
 
 Botを停止して手動コピーする場合は、同じ時点の3ファイルをまとめて扱ってください。
 
@@ -247,7 +294,25 @@ chmod 700 backup
 chmod 600 backup/bot.sqlite*
 ```
 
-定期バックアップは、このリポジトリだけでは未完了です。サーバー側で自動実行、保管先、復元確認、古いバックアップの削除ルールを決めてください。
+定期バックアップは [../deploy/systemd/murabito-a-backup.timer](../deploy/systemd/murabito-a-backup.timer) の例で毎日実行できます。例では `npm run db:backup -- --out /var/backups/murabito-a --keep 30` を実行し、30世代を残します。
+
+```bash
+sudo systemctl enable --now murabito-a-backup.timer
+sudo systemctl list-timers murabito-a-backup.timer
+sudo systemctl start murabito-a-backup.service
+sudo journalctl -u murabito-a-backup.service -n 100 --no-pager
+```
+
+失敗通知は、サーバー側の既存監視で `murabito-a-backup.service` の失敗と `systemctl --failed` を拾う形にしてください。メール通知や監視サービスがある環境では、systemdの `OnFailure=` などで通知先へ接続します。
+
+復元リハーサルは月1回以上、または運用者交代前に実施します。
+
+1. 最新バックアップのパスを確認します。
+2. `npm run db:restore:check -- --file <バックアップ>` が `OK` になることを確認します。
+3. 本番Botを停止せず、検査用の一時ディレクトリへバックアップをコピーします。
+4. 検査用環境で `DATABASE_PATH=<コピー先>` を指定して `npm run build` を通します。
+5. 実Discordへ接続するBot起動は行わず、必要な場合だけステージング環境で起動確認します。
+6. 結果、バックアップ日時、担当者を非公開の運用メモへ残します。
 
 ## DBスキーマ変更時
 

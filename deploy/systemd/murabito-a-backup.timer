@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Murabito A SQLite backup
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=murabito-a-backup.service
+
+[Install]
+WantedBy=timers.target

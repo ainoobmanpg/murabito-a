@@ -1,0 +1,16 @@
+[Unit]
+Description=Backup Murabito A SQLite database
+
+[Service]
+Type=oneshot
+User=murabito-a
+Group=murabito-a
+WorkingDirectory=/opt/murabito-a
+EnvironmentFile=/etc/murabito-a/murabito-a.env
+ExecStart=/usr/bin/env NODE_ENV=production DATABASE_PATH=/var/lib/murabito-a/bot.sqlite /usr/bin/npm run db:backup -- --out /var/backups/murabito-a --keep 30
+UMask=0077
+ReadWritePaths=/var/backups/murabito-a /var/lib/murabito-a
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

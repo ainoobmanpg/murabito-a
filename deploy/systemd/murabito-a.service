@@ -1,0 +1,24 @@
+[Unit]
+Description=Murabito A Discord bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=murabito-a
+Group=murabito-a
+WorkingDirectory=/opt/murabito-a
+EnvironmentFile=/etc/murabito-a/murabito-a.env
+ExecStart=/usr/bin/env NODE_ENV=production DATABASE_PATH=/var/lib/murabito-a/bot.sqlite /usr/bin/node /opt/murabito-a/dist/index.js
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=30s
+UMask=0077
+ReadWritePaths=/var/lib/murabito-a
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

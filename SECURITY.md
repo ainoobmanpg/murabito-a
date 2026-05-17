@@ -86,6 +86,8 @@ SQLite DBは応募情報と面接情報を含むため、スタッフ以外が�
 
 このBotはWALモードでSQLiteを使います。稼働中に `bot.sqlite` だけをコピーしないでください。バックアップ手順は [docs/RUNBOOK.md](docs/RUNBOOK.md) を参照してください。
 
+systemd例ではDBを `/var/lib/murabito-a/bot.sqlite`、バックアップを `/var/backups/murabito-a` に置く想定です。どちらもBot実行ユーザーと管理者だけが読める権限にしてください。`npm run db:backup -- --keep <世代数>` は自動生成バックアップを削除できますが、削除前に保管ポリシーとオフサイト保管の有無を決めてください。
+
 DBスキーマはSQLiteの `PRAGMA user_version` で管理します。Bot更新時にスキーマが変わる場合は、先にバックアップと復元前検査を行ってください。
 
 Discord表示更新に失敗した場合は、`discord_sync_issues` に未同期対象、理由、検知日時を保存します。この記録には応募内容、面接メモ、合否理由を入れません。スタッフは `/application-sync-status` で未同期記録を確認し、`/application-resync` とDiscord側の権限・削除済み投稿を確認してください。
@@ -104,6 +106,7 @@ Bot本体、`preflight`、コマンド登録の例外ログは、操作種別と
 - IssueやPRへ貼る場合はトークン、ユーザーID、応募内容、面接内容をマスクする
 - 保管期間を決め、不要なログは削除する
 - スクリーンショットにログ、応募内容、面接メモ、Discord IDが写らないようにする
+- systemdの `journalctl` 出力もログとして扱い、公開場所へ貼らない
 
 ## 削除依頼への基本方針
 

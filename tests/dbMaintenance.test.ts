@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db";
-import { backupDatabase, checkRestoreFile } from "../src/scripts/dbMaintenance";
+import { backupDatabase, checkRestoreFile, pruneBackupDirectory } from "../src/scripts/dbMaintenance";
 
 describe("DB maintenance scripts", () => {
   const tempDirs: string[] = [];
@@ -80,6 +80,37 @@ describe("DB maintenance scripts", () => {
 
     expect(result.ok).toBe(true);
     expect(result.errors).toEqual([]);
+  });
+
+  it("prunes old generated backups after a successful backup", async () => {
+    const tempDir = makeTempDir();
+    const sourcePath = path.join(tempDir, "bot.sqlite");
+    const backupDir = path.join(tempDir, "backups");
+    openDatabase(sourcePath).close();
+    fs.mkdirSync(backupDir);
+    fs.writeFileSync(path.join(backupDir, "murabito-a-20260101-000000.sqlite"), "old-1");
+    fs.writeFileSync(path.join(backupDir, "murabito-a-20260102-000000.sqlite"), "old-2");
+    fs.writeFileSync(path.join(backupDir, "manual.sqlite"), "manual");
+
+    const result = await backupDatabase({
+      databasePath: sourcePath,
+      out: backupDir,
+      keep: 2,
+      now: new Date(2026, 0, 3, 0, 0, 0),
+    });
+
+    expect(result.prunedBackups.map((filePath) => path.basename(filePath))).toEqual([
+      "murabito-a-20260101-000000.sqlite",
+    ]);
+    expect(fs.existsSync(path.join(backupDir, "murabito-a-20260102-000000.sqlite"))).toBe(true);
+    expect(fs.existsSync(result.outputPath)).toBe(true);
+    expect(fs.existsSync(path.join(backupDir, "manual.sqlite"))).toBe(true);
+  });
+
+  it("rejects invalid backup retention counts", () => {
+    const tempDir = makeTempDir();
+
+    expect(() => pruneBackupDirectory(tempDir, 0)).toThrow("--keep には1以上の整数を指定してください。");
   });
 
   it("accepts supported legacy DBs before migration adds new tables", () => {

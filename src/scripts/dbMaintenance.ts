@@ -5,6 +5,7 @@ import path from "node:path";
 export interface BackupDatabaseOptions {
   databasePath: string;
   out?: string;
+  keep?: number;
   now?: Date;
 }
 
@@ -12,6 +13,7 @@ export interface BackupDatabaseResult {
   outputPath: string;
   sizeBytes: number;
   check: RestoreCheckResult;
+  prunedBackups: string[];
 }
 
 export interface RestoreCheckResult {
@@ -31,6 +33,7 @@ interface CountRow {
 const DEFAULT_BACKUP_DIR = "backups";
 const LATEST_RESTORE_SCHEMA_VERSION = 3;
 const SQLITE_EXTENSIONS = new Set([".sqlite", ".db", ".sqlite3"]);
+const BACKUP_FILE_PATTERN = /^murabito-a-\d{8}-\d{6}\.sqlite$/;
 
 const REQUIRED_SCHEMA: Record<string, string[]> = {
   applications: [
@@ -138,12 +141,42 @@ export async function backupDatabase(options: BackupDatabaseOptions): Promise<Ba
   if (!check.ok) {
     throw new Error("バックアップ後の検査に失敗しました。");
   }
+  const prunedBackups =
+    options.keep === undefined ? [] : pruneBackupDirectory(path.dirname(outputPath), options.keep, outputPath);
 
   return {
     outputPath,
     sizeBytes: fs.statSync(outputPath).size,
     check,
+    prunedBackups,
   };
+}
+
+export function pruneBackupDirectory(directoryPath: string, keep: number, protectedPath?: string): string[] {
+  if (!Number.isInteger(keep) || keep < 1) {
+    throw new Error("--keep には1以上の整数を指定してください。");
+  }
+
+  const resolvedDirectory = path.resolve(directoryPath);
+  if (!fs.existsSync(resolvedDirectory)) {
+    return [];
+  }
+
+  const protectedResolvedPath = protectedPath ? path.resolve(protectedPath) : null;
+  const candidates = fs
+    .readdirSync(resolvedDirectory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && BACKUP_FILE_PATTERN.test(entry.name))
+    .map((entry) => path.join(resolvedDirectory, entry.name))
+    .sort((left, right) => right.localeCompare(left));
+  const deletable = candidates.slice(keep).filter((filePath) => filePath !== protectedResolvedPath);
+  const deleted: string[] = [];
+
+  for (const filePath of deletable) {
+    fs.rmSync(filePath);
+    deleted.push(filePath);
+  }
+
+  return deleted;
 }
 
 export function checkRestoreFile(filePath: string): RestoreCheckResult {

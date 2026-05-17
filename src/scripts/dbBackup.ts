@@ -3,6 +3,7 @@ import { backupDatabase, defaultDatabasePath } from "./dbMaintenance";
 
 interface BackupArgs {
   out?: string;
+  keep?: number;
 }
 
 async function main(): Promise<void> {
@@ -10,11 +11,15 @@ async function main(): Promise<void> {
   const result = await backupDatabase({
     databasePath: defaultDatabasePath(),
     out: args.out,
+    keep: args.keep,
   });
 
   console.log(`backup: ${result.outputPath}`);
   console.log(`size_bytes: ${result.sizeBytes}`);
   console.log("restore_check: OK");
+  if (args.keep !== undefined) {
+    console.log(`pruned_backups: ${result.prunedBackups.length}`);
+  }
 }
 
 function parseArgs(args: string[]): BackupArgs {
@@ -28,6 +33,18 @@ function parseArgs(args: string[]): BackupArgs {
         throw new Error("--out には出力先のファイルまたはディレクトリを指定してください。");
       }
       parsed.out = value;
+      index += 1;
+      continue;
+    }
+    if (arg === "--keep") {
+      const value = args[index + 1];
+      if (!value || !/^\d+$/.test(value)) {
+        throw new Error("--keep には1以上の整数を指定してください。");
+      }
+      parsed.keep = Number(value);
+      if (parsed.keep < 1) {
+        throw new Error("--keep には1以上の整数を指定してください。");
+      }
       index += 1;
       continue;
     }
