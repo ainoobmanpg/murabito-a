@@ -67,7 +67,33 @@
 - `npm run db:backup` と `npm run db:restore:check -- --file <作成されたバックアップ>` が成功している
 - 定期バックアップ、ログ確認、障害時の連絡先が決まっている
 
+## 最初にCLIを使う場合
+
+初回設定では、リポジトリのルートで次を実行できます。
+
+```bash
+npm run setup
+```
+
+CLIは `.env` の作成、必要なIDやBotトークンの入力補助、`npm ci`、`npm test`、`npm run build` の実行確認までを行います。Botトークンの値は確認表示に出しません。
+
+CLIは本番DiscordやDBへ作用する操作を自動実行しません。チャンネル、ロール、フォーラムタグ、権限、Bot招待、`SERVER MEMBERS INTENT` はDiscord側で人間が確認してください。CLI後に `.env` を埋めたら、必要に応じて `npm run preflight` と `npm run deploy-commands` を手動で実行します。
+
+現在の状態だけ確認したい場合は次を使います。
+
+```bash
+npm run setup -- --check-only
+```
+
 ## コマンド結果の見方
+
+### `npm run setup`
+
+使う場面: 初回設定時、`.env` の不足確認、起動直前のローカル確認。
+
+OKの見方: `.env` の必須項目が埋まり、必要に応じて `npm test` と `npm run build` が成功します。
+
+止めて相談する表示: Node.jsやnpmが見つからない、`.env.example` がない、必須項目が不足している、Discord ID形式が違う、テスト用フラグが本番向けに見える場合。
 
 ### `npm run preflight`
 

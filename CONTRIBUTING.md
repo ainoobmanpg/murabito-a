@@ -18,6 +18,7 @@ cp .env.example .env
 変更前後で次を実行してください。
 
 ```bash
+npm run setup -- --check-only
 npm test
 npm run build
 ```

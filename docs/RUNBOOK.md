@@ -9,18 +9,41 @@
 いつ使うか: 初回セットアップ、本番投入前、別ホスト移行後。
 
 1. Node.js 20以上を用意します。
-2. 依存関係を入れます。
+2. 非技術者向けCLIを使う場合は、リポジトリのルートで次を実行します。
+
+```bash
+npm run setup
+```
+
+このCLIは `.env` の作成と入力補助、必要に応じた `npm ci`、`npm test`、`npm run build` までを扱います。Botトークンの値は画面へ再表示しません。
+
+確認だけでファイル作成や更新をしない場合は次です。
+
+```bash
+npm run setup -- --check-only
+```
+
+CLIは次の操作を自動実行しません。人間が対象サーバーと秘密情報の扱いを確認してから、必要なものだけ手動で実行してください。
+
+- `npm run deploy-commands`
+- `npm run bootstrap-discord`
+- `npm run preflight`
+- `npm start` やsystemd操作
+- Discordチャンネル、ロール、権限、フォーラムタグの変更
+- DBバックアップ、復元、実DB編集
+
+3. CLIを使わず手動で進める場合は、依存関係を入れます。
 
 ```bash
 npm ci
 ```
 
-3. `.env.example` を `.env` にコピーし、Discord Botトークン、Application ID、サーバーID、チャンネルID、ロールID、フォーラムタグIDを入れます。
-4. Discord Developer Portalで `SERVER MEMBERS INTENT` を有効化します。
-5. Botのロールを合格ロールより上に置きます。不合格ロールを使う場合は、そのロールより上にも置きます。
-6. スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルの `@everyone` 閲覧を拒否します。
-7. 本番では `NODE_ENV=production` を設定し、テスト用フラグを `false` にします。
-8. 本番投入直前はSQLite DBをバックアップし、復元前検査を通します。
+4. `.env.example` を `.env` にコピーし、Discord Botトークン、Application ID、サーバーID、チャンネルID、ロールID、フォーラムタグIDを入れます。
+5. Discord Developer Portalで `SERVER MEMBERS INTENT` を有効化します。
+6. Botのロールを合格ロールより上に置きます。不合格ロールを使う場合は、そのロールより上にも置きます。
+7. スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルの `@everyone` 閲覧を拒否します。
+8. 本番では `NODE_ENV=production` を設定し、テスト用フラグを `false` にします。
+9. 本番投入直前はSQLite DBをバックアップし、復元前検査を通します。
 
 ```bash
 npm run db:backup
@@ -30,6 +53,8 @@ npm run db:restore:check -- --file <作成されたバックアップ>
 成功の見方: `npm ci` がエラーなく終わり、`.env` の必須項目が埋まり、バックアップと復元前検査が成功します。
 
 失敗したら見るもの: Node.jsのバージョン、`.env` の必須環境変数、Discord Developer PortalのBot設定、チャンネルとロールのID、DBファイルの権限。
+
+CLI後に人間が確認すること: `SERVER MEMBERS INTENT`、Bot招待、ロール順、非公開チャンネル権限、`npm run preflight` の `OK` / `NG`、`npm run deploy-commands` の対象サーバー、Bot起動前のビルド結果。
 
 ## 起動前チェック
 

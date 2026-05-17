@@ -157,6 +157,24 @@ Discord Developer Portalでは、Bot設定のPrivileged Gateway Intentsで `SERV
 
 Node.js 20以上が必要です。
 
+非技術者向けの入口として、対話式セットアップ補助CLIを用意しています。
+
+```bash
+npm run setup
+```
+
+このCLIは `.env` の作成と必須項目の入力補助、必要に応じた `npm ci`、`npm test`、`npm run build` までを案内します。Botトークンの値は画面に再表示しません。
+
+CLIは安全のため、Discord側を書き換える操作やDB操作を自動実行しません。`npm run deploy-commands`、`npm run bootstrap-discord`、`npm run preflight`、Bot起動、DBバックアップ/復元は、CLI後に人間が内容を確認してから手動で実行してください。
+
+確認だけしたい場合は次を使います。
+
+```bash
+npm run setup -- --check-only
+```
+
+従来どおり手動で進める場合は次です。
+
 ```bash
 npm ci
 cp .env.example .env

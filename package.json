@@ -13,6 +13,7 @@
     "db:restore:check": "tsx src/scripts/dbRestoreCheck.ts",
     "deploy-commands": "tsx src/deploy-commands.ts",
     "preflight": "tsx src/preflight.ts",
+    "setup": "node scripts/setup.mjs",
     "test": "vitest run tests"
   },
   "engines": {
