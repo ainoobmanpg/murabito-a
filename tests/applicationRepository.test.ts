@@ -228,6 +228,35 @@ describe("ApplicationRepository", () => {
     expect(latest?.manualNote).toBe("Already had the role.");
   });
 
+  it("stores rejected role action details", () => {
+    const profile = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    const report = repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-1",
+      recommendation: "不合格寄り",
+      memo: "Not ready.",
+      extraNote: null,
+      logChannelId: "222222222222222222",
+      logMessageId: "333333333333333333",
+    });
+
+    repository.recordDecision({
+      interviewReportId: report.id,
+      decision: "rejected",
+      actorUserId: "staff-1",
+      reason: null,
+      interviewLogLink: "https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333",
+      roleAction: "rejected_role_added",
+      manualNote: "Discordロール: 不合格ロールを付与しました。",
+    });
+
+    expect(repository.getLatestDecisionForApplication(profile.application.id)?.roleAction).toBe("rejected_role_added");
+  });
+
   it("resets the latest application to pre-interview state for tests", () => {
     const profile = repository.upsertProfile("user-1", {
       serverName: "Alice",

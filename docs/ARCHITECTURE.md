@@ -10,7 +10,7 @@
 
 `src/db.ts`
 
-SQLite接続、スキーマ作成、応募・プロフィール改訂・面接記録・合否記録の永続化を担当します。`openDatabase` は `foreign_keys = ON` と `journal_mode = WAL` を設定します。
+SQLite接続、スキーマ作成、マイグレーション、応募・プロフィール改訂・面接記録・合否記録の永続化を担当します。`openDatabase` は `foreign_keys = ON` と `journal_mode = WAL` を設定します。
 
 `src/discord/handlers.ts`
 
@@ -98,6 +98,8 @@ Discordメッセージリンクの組み立てと解析、長文の切り詰め�
 
 合否操作の履歴です。応募ID、面接記録ID、合否、操作スタッフ、理由、面接ログリンク、ロール操作結果、手動確認メモを保存します。
 
+`role_action` には、合格ロール付与済み/既存、不合格ロール付与済み/既存/未設定、ロール変更なし、ロール変更失敗を保存します。複数ロールを同時に変更した場合の詳細は `manual_note` に運用者向け文言として保存します。
+
 ## 状態遷移
 
 ```text
@@ -130,11 +132,18 @@ SQLiteには次が保存されます。
 
 ## スキーマ変更方針
 
-現在は起動時に `CREATE TABLE IF NOT EXISTS` と `CREATE INDEX IF NOT EXISTS` を実行します。既存カラムの変更やデータ移行を伴うマイグレーション機構はまだありません。
+起動時に `CREATE TABLE IF NOT EXISTS` と `CREATE INDEX IF NOT EXISTS` を実行したうえで、SQLiteの `PRAGMA user_version` を使ってスキーマバージョンを管理します。
+
+現在の最新スキーマバージョンは `2` です。
+
+- `1`: 既存テーブル構成のベースライン
+- `2`: `decisions.role_action` のCHECK制約を拡張し、不合格ロールの付与/既存/未設定を構造化して保存できるようにする
 
 DBスキーマを変更する場合は、次を守ってください。
 
 - 既存DBでの起動可否を確認する
-- 必要なら明示的なマイグレーション手順を追加する
+- `PRAGMA user_version` を進める明示的なマイグレーションを追加する
+- 制約変更のようにSQLiteが直接ALTERできない変更では、新テーブル作成、データコピー、旧テーブル削除、リネームをトランザクション内で行う
+- マイグレーション前に `npm run db:backup` と `npm run db:restore:check -- --file <作成されたバックアップ>` を通す
 - テストDBのスキーマと実DBのスキーマがずれないようにする
 - 保存データが増える場合はREADMEとSECURITY.mdも更新する

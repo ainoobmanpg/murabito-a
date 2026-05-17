@@ -19,6 +19,9 @@ export type Decision = (typeof DECISIONS)[number];
 export type RoleAction =
   | "accepted_role_added"
   | "accepted_role_already_present"
+  | "rejected_role_added"
+  | "rejected_role_already_present"
+  | "rejected_role_not_configured"
   | "no_role_change"
   | "role_add_failed";
 

@@ -16,6 +16,16 @@ import type {
 
 type SqliteDatabase = Database.Database;
 const SQL_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+const LATEST_SCHEMA_VERSION = 2;
+const ROLE_ACTION_VALUES = [
+  "accepted_role_added",
+  "accepted_role_already_present",
+  "rejected_role_added",
+  "rejected_role_already_present",
+  "rejected_role_not_configured",
+  "no_role_change",
+  "role_add_failed",
+] as const;
 
 interface ApplicationRow {
   id: number;
@@ -139,6 +149,7 @@ export function openDatabase(databasePath: string): SqliteDatabase {
   fs.mkdirSync(path.dirname(databasePath), { recursive: true });
   const db = new Database(databasePath);
   db.pragma("foreign_keys = ON");
+  assertSupportedSchemaVersion(db);
   db.pragma("journal_mode = WAL");
   applySchema(db);
   return db;
@@ -152,6 +163,7 @@ export function openMemoryDatabase(): SqliteDatabase {
 }
 
 function applySchema(db: SqliteDatabase): void {
+  assertSupportedSchemaVersion(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS applications (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -211,7 +223,7 @@ function applySchema(db: SqliteDatabase): void {
       actor_user_id TEXT NOT NULL,
       reason TEXT,
       interview_log_link TEXT NOT NULL,
-      role_action TEXT NOT NULL CHECK (role_action IN ('accepted_role_added', 'accepted_role_already_present', 'no_role_change', 'role_add_failed')),
+      role_action TEXT NOT NULL CHECK (role_action IN (${ROLE_ACTION_VALUES.map((value) => `'${value}'`).join(", ")})),
       manual_note TEXT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
@@ -219,6 +231,91 @@ function applySchema(db: SqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_decisions_application
       ON decisions (application_id, id DESC);
   `);
+  migrateSchema(db);
+}
+
+function migrateSchema(db: SqliteDatabase): void {
+  const currentVersion = getSchemaVersion(db);
+  if (currentVersion < 1) {
+    migrateToVersion1(db);
+  }
+  if (currentVersion < 2) {
+    migrateToVersion2(db);
+  }
+}
+
+function getSchemaVersion(db: SqliteDatabase): number {
+  const row = db.pragma("user_version", { simple: true });
+  return typeof row === "number" ? row : 0;
+}
+
+function assertSupportedSchemaVersion(db: SqliteDatabase): void {
+  const currentVersion = getSchemaVersion(db);
+  if (currentVersion > LATEST_SCHEMA_VERSION) {
+    throw new Error(
+      `このBotより新しいDBスキーマです。Botを更新してください: ${currentVersion} > ${LATEST_SCHEMA_VERSION}`,
+    );
+  }
+}
+
+function setSchemaVersion(db: SqliteDatabase, version: number): void {
+  db.pragma(`user_version = ${version}`);
+}
+
+function migrateToVersion1(db: SqliteDatabase): void {
+  setSchemaVersion(db, 1);
+}
+
+function migrateToVersion2(db: SqliteDatabase): void {
+  const allowedRoleActions = ROLE_ACTION_VALUES.map((value) => `'${value}'`).join(", ");
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE decisions_next (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+        interview_report_id INTEGER NOT NULL REFERENCES interview_reports(id) ON DELETE CASCADE,
+        decision TEXT NOT NULL CHECK (decision IN ('passed', 'rejected', 'pending')),
+        actor_user_id TEXT NOT NULL,
+        reason TEXT,
+        interview_log_link TEXT NOT NULL,
+        role_action TEXT NOT NULL CHECK (role_action IN (${allowedRoleActions})),
+        manual_note TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      );
+
+      INSERT INTO decisions_next (
+        id,
+        application_id,
+        interview_report_id,
+        decision,
+        actor_user_id,
+        reason,
+        interview_log_link,
+        role_action,
+        manual_note,
+        created_at
+      )
+      SELECT
+        id,
+        application_id,
+        interview_report_id,
+        decision,
+        actor_user_id,
+        reason,
+        interview_log_link,
+        role_action,
+        manual_note,
+        created_at
+      FROM decisions;
+
+      DROP TABLE decisions;
+      ALTER TABLE decisions_next RENAME TO decisions;
+
+      CREATE INDEX IF NOT EXISTS idx_decisions_application
+        ON decisions (application_id, id DESC);
+    `);
+    setSchemaVersion(db, 2);
+  })();
 }
 
 export class ApplicationRepository {

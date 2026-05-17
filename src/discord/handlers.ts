@@ -535,20 +535,24 @@ async function applyRejectedRoles(
   if (!context.config.rejectedRoleId) {
     notes.push("不合格ロールIDが未設定のため、不合格ロールは付与していません");
     return {
-      roleAction: "no_role_change",
+      roleAction: "rejected_role_not_configured",
       manualNote: formatRoleNote(notes),
     };
   }
 
   if (member.roles.cache.has(context.config.rejectedRoleId)) {
     notes.push("不合格ロールは既に付いています");
+    return {
+      roleAction: "rejected_role_already_present",
+      manualNote: formatRoleNote(notes),
+    };
   } else {
     await member.roles.add(context.config.rejectedRoleId, reason);
     notes.push("不合格ロールを付与しました");
   }
 
   return {
-    roleAction: "no_role_change",
+    roleAction: "rejected_role_added",
     manualNote: formatRoleNote(notes),
   };
 }
