@@ -295,6 +295,7 @@ npm run deploy-commands
 - `/setup-decision-panel`
 - `/application-find user:@user`
 - `/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>`
+- `/application-sync-status user:@user` または `/application-sync-status`
 
 すべてのスラッシュコマンドは実行時にスタッフロールを必須とします。ただしDiscordのコマンド一覧には非スタッフにも表示され得ます。非スタッフが実行した場合はBotが拒否します。
 
@@ -358,6 +359,14 @@ REGISTER_TEST_COMMANDS=true
 
 指定した面接ログに紐づく応募について、フォーラム投稿とその面接ログ表示を再更新します。応募者か面接ログリンクのどちらか一方だけを指定してください。DB上の応募状態や合否記録は変更しません。既存フォーラム参照が取れない場合は、重複防止のため新しいスレッドは作らず、手動確認を促します。
 
+`/application-sync-status user:@user`
+
+指定したユーザーについて、Discord表示の未同期記録が残っているか確認します。応募内容や面接メモは表示しません。
+
+`/application-sync-status`
+
+全体の未同期記録を最新50件まで確認します。表示更新失敗後は、ここで対象を確認してから `/application-resync` とDiscord側の権限・削除済み投稿を確認してください。
+
 `/test-reset-application user:@user`
 
 テスト用です。指定したユーザーの最新応募から面接記録と合否記録を削除し、面接前の状態に戻します。本番では登録しないか、厳しく利用制限してください。
@@ -369,7 +378,7 @@ REGISTER_TEST_COMMANDS=true
 - 面接官はフォーラム投稿のボタンから面接記録を作成します。
 - 合否操作では、面接ログチャンネルに投稿された面接ログのメッセージリンクを入力します。
 - モーダル送信だけでは確定せず、対象確認画面の「この対象で確定」を押したときにDB記録とロール変更を行います。
-- Discord側の表示更新に失敗した場合は、`/application-resync` でフォーラム投稿と面接ログ表示だけを再同期できます。
+- Discord側の表示更新に失敗した場合は、未同期記録がDBに残ります。`/application-sync-status` で確認し、`/application-resync` でフォーラム投稿と面接ログ表示だけを再同期できます。
 - 合格時は合格ロールを付与し、`REJECTED_ROLE_ID` があれば不合格ロールを外します。
 - 不合格時は合格ロールを外し、`REJECTED_ROLE_ID` があれば不合格ロールを付与します。
 - 保留では合格/不合格ロールを変更しません。必要なら手動で確認してください。

@@ -29,6 +29,7 @@ interface CountRow {
 }
 
 const DEFAULT_BACKUP_DIR = "backups";
+const LATEST_RESTORE_SCHEMA_VERSION = 3;
 const SQLITE_EXTENSIONS = new Set([".sqlite", ".db", ".sqlite3"]);
 
 const REQUIRED_SCHEMA: Record<string, string[]> = {
@@ -77,6 +78,17 @@ const REQUIRED_SCHEMA: Record<string, string[]> = {
     "role_action",
     "manual_note",
     "created_at",
+  ],
+  discord_sync_issues: [
+    "id",
+    "application_id",
+    "interview_report_id",
+    "target",
+    "reason",
+    "detail",
+    "first_seen_at",
+    "last_seen_at",
+    "resolved_at",
   ],
 };
 
@@ -163,12 +175,20 @@ export function checkRestoreFile(filePath: string): RestoreCheckResult {
       errors.push(`foreign_key_check で ${foreignKeyViolations.length} 件の不整合が見つかりました。`);
     }
 
+    const schemaVersion = getSchemaVersion(db);
+    if (schemaVersion > LATEST_RESTORE_SCHEMA_VERSION) {
+      errors.push("このBotより新しいDBスキーマです。Botを更新してください。");
+    }
+
     for (const [tableName, requiredColumns] of Object.entries(REQUIRED_SCHEMA)) {
       const tableExists = db
         .prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table' AND name = ?")
         .get(tableName) as CountRow;
 
       if (tableExists.count !== 1) {
+        if (isMigratableMissingTable(tableName, schemaVersion)) {
+          continue;
+        }
         errors.push(`必須テーブル ${tableName} がありません。`);
         continue;
       }
@@ -208,6 +228,15 @@ function defaultBackupFileName(now: Date): string {
 
 function isSqliteFilePath(filePath: string): boolean {
   return SQLITE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+}
+
+function getSchemaVersion(db: Database.Database): number {
+  const row = db.pragma("user_version", { simple: true });
+  return typeof row === "number" ? row : 0;
+}
+
+function isMigratableMissingTable(tableName: string, schemaVersion: number): boolean {
+  return tableName === "discord_sync_issues" && schemaVersion < 3;
 }
 
 function quoteIdentifier(identifier: string): string {

@@ -188,7 +188,7 @@ Docker Composeで運用する場合は、次を検討してください。
 
 ## DB変更方針
 
-現状は本格的なマイグレーション機構がありません。起動時の `CREATE TABLE IF NOT EXISTS` と `CREATE INDEX IF NOT EXISTS` を前提にしています。
+DBスキーマはSQLiteの `PRAGMA user_version` で管理します。起動時に `CREATE TABLE IF NOT EXISTS` と `CREATE INDEX IF NOT EXISTS` を実行し、必要なマイグレーションを適用します。
 
 DBスキーマや保存データを変更する場合は、次を守ってください。
 

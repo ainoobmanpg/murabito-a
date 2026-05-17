@@ -37,6 +37,12 @@ const productionCommandBuilders = [
         .setDescription("再同期する面接ログのメッセージリンク")
         .setRequired(false),
     ),
+  staffCommandBuilder()
+    .setName("application-sync-status")
+    .setDescription("Discord表示の未同期記録を確認します。")
+    .addUserOption((option) =>
+      option.setName("user").setDescription("確認したい応募者。未指定なら全体の最新50件").setRequired(false),
+    ),
 ];
 
 const testCommandBuilders = [

@@ -40,6 +40,7 @@
 
 - Discord上の応募パネル、面接記録、合否操作パネルを使う
 - `/application-find user:@user` で応募履歴を確認する
+- `/application-sync-status` でDiscord表示の未同期記録を確認する
 - `/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>` でフォーラム投稿と面接ログ表示を再同期する
 - `npm run preflight` の結果を見て、`OK` か `NG` かを確認する
 - `npm run db:backup` でバックアップを作る
@@ -118,7 +119,7 @@ OKの見方: バックアップ先のファイル名、ファイルサイズ、�
 
 使う場面: 初回設定時、スラッシュコマンドの定義を変えた後。
 
-OKの見方: Discordで `/setup-profile-panel`、`/setup-decision-panel`、`/application-find`、`/application-resync` が使えるようになります。
+OKの見方: Discordで `/setup-profile-panel`、`/setup-decision-panel`、`/application-find`、`/application-resync`、`/application-sync-status` が使えるようになります。
 
 止めて相談する表示: `CLIENT_ID` や `GUILD_ID` のエラー、権限エラー、`REGISTER_TEST_COMMANDS=true` のまま本番へ登録しようとしている場合。
 

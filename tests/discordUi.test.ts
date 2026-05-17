@@ -10,11 +10,12 @@ import {
   buildApplicationResyncResultText,
   buildDecisionConfirmationMessage,
   buildDecisionResultText,
+  buildDiscordSyncStatusText,
   buildForumStarterMessage,
   buildInterviewLogMessage,
   buildProfilePanelMessage,
 } from "../src/discord/ui";
-import type { Application, InterviewReportWithApplication } from "../src/types";
+import type { Application, DiscordSyncIssue, InterviewReportWithApplication } from "../src/types";
 
 describe("buildDecisionResultText", () => {
   it("labels the application status separately from warnings", () => {
@@ -62,7 +63,7 @@ describe("buildDecisionResultText", () => {
     expect(appendDiscordUpdateWarning("合格として記録しました。応募状態: 合格", ["面接ログ表示の更新に失敗しました"])).toBe(
       [
         "合格として記録しました。応募状態: 合格",
-        "注意: DBには記録済みですが、Discord表示更新に失敗しました。手動確認してください。面接ログ表示の更新に失敗しました。",
+        "注意: DBには記録済みですが、Discord表示更新に失敗しました。/application-sync-status と /application-resync で確認してください。面接ログ表示の更新に失敗しました。",
       ].join("\n"),
     );
   });
@@ -121,6 +122,36 @@ describe("buildApplicationResyncResultText", () => {
         "確認: 面接記録はまだありません。",
       ].join("\n"),
     );
+  });
+});
+
+describe("buildDiscordSyncStatusText", () => {
+  it("lists pending Discord sync issues without profile text or internal issue IDs", () => {
+    const application = buildApplication();
+    const issue: DiscordSyncIssue = {
+      id: 987,
+      applicationId: application.id,
+      interviewReportId: 456,
+      target: "interview_log",
+      reason: "interview_log_missing",
+      detail: "internal detail",
+      firstSeenAt: "2026-05-16T00:00:00.000Z",
+      lastSeenAt: "2026-05-16T01:00:00.000Z",
+      resolvedAt: null,
+    };
+
+    const text = buildDiscordSyncStatusText({
+      applicationsById: new Map([[application.id, application]]),
+      issues: [issue],
+      showingAll: true,
+    });
+
+    expect(text).toContain("<@111111111111111111> #1");
+    expect(text).toContain("面接ログ");
+    expect(text).toContain("面接ログメッセージなし");
+    expect(text).not.toContain("987");
+    expect(text).not.toContain("テストユーザー");
+    expect(text).not.toContain("internal detail");
   });
 });
 

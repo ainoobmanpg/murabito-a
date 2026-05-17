@@ -100,6 +100,7 @@ npm run deploy-commands
 - `/setup-decision-panel`
 - `/application-find user:@user`
 - `/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>`
+- `/application-sync-status user:@user` または `/application-sync-status`
 
 失敗したら見るもの: `CLIENT_ID` と `GUILD_ID`、Bot招待時の `applications.commands` スコープ、Discord Developer PortalのApplication ID。
 
@@ -111,7 +112,9 @@ npm run deploy-commands
 
 合否操作は、面接ログリンクの入力後に対象確認画面を出します。確認はBotプロセス内で短時間だけ保持されるため、期限切れやBot再起動後は合否操作パネルから再入力してください。
 
-Discord APIの一時失敗などでフォーラム投稿や面接ログ表示が古い場合は、`/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>` を実行します。応募者か面接ログリンクのどちらか一方だけを指定します。既存フォーラム参照が取得できない場合、Botは重複スレッドを作らず未更新として返します。チャンネル権限、削除済みスレッド、移動済みスレッドを確認してください。
+Discord APIの一時失敗などでフォーラム投稿や面接ログ表示が古い場合は、まず `/application-sync-status user:@user` または `/application-sync-status` で未同期記録を確認します。その後、`/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>` を実行します。応募者か面接ログリンクのどちらか一方だけを指定します。既存フォーラム参照が取得できない場合、Botは重複スレッドを作らず未更新として返します。チャンネル権限、削除済みスレッド、移動済みスレッドを確認してください。
+
+`/application-sync-status` は応募内容や面接メモを表示せず、対象者、応募サイクル、未同期対象、理由だけを表示します。再同期に成功した対象は未同期記録から解消されます。面接ログ投稿後にDB保存へ失敗し、投稿削除にも失敗した可能性が表示された場合は、面接ログチャンネルで該当時刻付近のBot投稿を確認し、不要な孤児ログを手動削除してください。削除確認後に `/application-resync user:@user` を実行すると、DB未保存ログの確認記録を解消できます。
 
 `/test-reset-application` はテスト用です。`REGISTER_TEST_COMMANDS=true` の場合だけ登録されます。DB上の面接記録と合否記録を削除し、フォーラムタグを `未面接` に戻します。Discordに投稿済みの面接ログメッセージ自体は削除しません。`NODE_ENV=production` では登録も実行も拒否されます。
 

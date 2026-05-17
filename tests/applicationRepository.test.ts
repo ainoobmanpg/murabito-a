@@ -324,6 +324,61 @@ describe("ApplicationRepository", () => {
     expect(repository.getInterviewReportByLog("222222222222222222", "333333333333333333")).toBeNull();
   });
 
+  it("tracks and resolves Discord display sync issues", () => {
+    const profile = repository.upsertProfile("user-1", {
+      serverName: "Alice",
+      availability: "Monday",
+      referrerOrReturn: null,
+    });
+    const report = repository.addInterviewReport({
+      applicationId: profile.application.id,
+      interviewerUserId: "staff-1",
+      recommendation: "合格寄り",
+      memo: "Looks good.",
+      extraNote: null,
+      logChannelId: "222222222222222222",
+      logMessageId: "333333333333333333",
+    });
+
+    const first = repository.markDiscordSyncIssue({
+      applicationId: profile.application.id,
+      interviewReportId: report.id,
+      target: "interview_log",
+      reason: "interview_log_missing",
+    });
+    const repeated = repository.markDiscordSyncIssue({
+      applicationId: profile.application.id,
+      interviewReportId: report.id,
+      target: "interview_log",
+      reason: "interview_log_missing",
+      detail: "still missing",
+    });
+    repository.markDiscordSyncIssue({
+      applicationId: profile.application.id,
+      interviewReportId: null,
+      target: "forum_post",
+      reason: "forum_update_failed",
+    });
+    repository.markDiscordSyncIssue({
+      applicationId: profile.application.id,
+      interviewReportId: null,
+      target: "interview_log",
+      reason: "interview_log_update_failed",
+      detail: "orphan log",
+    });
+
+    expect(repeated.id).toBe(first.id);
+    expect(repository.listOpenDiscordSyncIssues(profile.application.id)).toHaveLength(3);
+
+    const resolved = repository.resolveDiscordSyncIssues(profile.application.id, "interview_log", report.id);
+
+    expect(resolved).toBe(1);
+    expect(repository.resolveDiscordSyncIssues(profile.application.id, "interview_log", null)).toBe(1);
+    expect(repository.listOpenDiscordSyncIssues(profile.application.id).map((issue) => issue.target)).toEqual([
+      "forum_post",
+    ]);
+  });
+
   it("returns null when resetting a user without applications", () => {
     expect(repository.resetLatestApplicationForTest("missing-user")).toBeNull();
   });

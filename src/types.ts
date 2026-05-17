@@ -25,6 +25,19 @@ export type RoleAction =
   | "no_role_change"
   | "role_add_failed";
 
+export const DISCORD_SYNC_TARGETS = ["forum_post", "interview_log"] as const;
+
+export type DiscordSyncTarget = (typeof DISCORD_SYNC_TARGETS)[number];
+
+export const DISCORD_SYNC_REASONS = [
+  "forum_fetch_failed",
+  "forum_update_failed",
+  "interview_log_missing",
+  "interview_log_update_failed",
+] as const;
+
+export type DiscordSyncReason = (typeof DISCORD_SYNC_REASONS)[number];
+
 export interface ProfileInput {
   serverName: string;
   availability: string;
@@ -77,6 +90,18 @@ export interface DecisionRecord {
   roleAction: RoleAction;
   manualNote: string | null;
   createdAt: string;
+}
+
+export interface DiscordSyncIssue {
+  id: number;
+  applicationId: number;
+  interviewReportId: number | null;
+  target: DiscordSyncTarget;
+  reason: DiscordSyncReason;
+  detail: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  resolvedAt: string | null;
 }
 
 export interface UpsertProfileResult {

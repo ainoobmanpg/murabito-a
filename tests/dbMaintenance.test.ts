@@ -82,6 +82,17 @@ describe("DB maintenance scripts", () => {
     expect(result.errors).toEqual([]);
   });
 
+  it("accepts supported legacy DBs before migration adds new tables", () => {
+    const tempDir = makeTempDir();
+    const filePath = path.join(tempDir, "legacy.sqlite");
+    createLegacyDatabase(filePath);
+
+    const result = checkRestoreFile(filePath);
+
+    expect(result.ok).toBe(true);
+    expect(result.errors).toEqual([]);
+  });
+
   it("fails backup when source DB does not exist", async () => {
     const tempDir = makeTempDir();
 
@@ -168,3 +179,62 @@ describe("DB maintenance scripts", () => {
     return tempDir;
   }
 });
+
+function createLegacyDatabase(filePath: string): void {
+  const db = new Database(filePath);
+  try {
+    db.exec(`
+      CREATE TABLE applications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        discord_user_id TEXT NOT NULL,
+        cycle_number INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        forum_thread_id TEXT,
+        forum_starter_message_id TEXT,
+        server_name TEXT NOT NULL,
+        availability TEXT NOT NULL,
+        referrer_or_return TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        decided_at TEXT
+      );
+
+      CREATE TABLE profile_revisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+        discord_user_id TEXT NOT NULL,
+        server_name TEXT NOT NULL,
+        availability TEXT NOT NULL,
+        referrer_or_return TEXT,
+        submitted_at TEXT NOT NULL
+      );
+
+      CREATE TABLE interview_reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+        interviewer_user_id TEXT NOT NULL,
+        recommendation TEXT NOT NULL,
+        memo TEXT NOT NULL,
+        extra_note TEXT,
+        log_channel_id TEXT NOT NULL,
+        log_message_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE decisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+        interview_report_id INTEGER NOT NULL REFERENCES interview_reports(id) ON DELETE CASCADE,
+        decision TEXT NOT NULL,
+        actor_user_id TEXT NOT NULL,
+        reason TEXT,
+        interview_log_link TEXT NOT NULL,
+        role_action TEXT NOT NULL,
+        manual_note TEXT,
+        created_at TEXT NOT NULL
+      );
+    `);
+  } finally {
+    db.close();
+  }
+}

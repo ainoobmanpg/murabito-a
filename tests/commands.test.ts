@@ -11,6 +11,7 @@ describe("buildCommandData", () => {
       "setup-decision-panel",
       "application-find",
       "application-resync",
+      "application-sync-status",
     ]);
   });
 
@@ -27,6 +28,12 @@ describe("buildCommandData", () => {
       ["user", false],
       ["interview-log-link", false],
     ]);
+  });
+
+  it("allows checking all pending sync issues or filtering by user", () => {
+    const command = buildCommandData().find((candidate) => candidate.name === "application-sync-status");
+
+    expect(command?.options?.map((option) => [option.name, option.required])).toEqual([["user", false]]);
   });
 
   it("sets Discord-side default permissions on staff commands", () => {

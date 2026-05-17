@@ -29,7 +29,14 @@ import type { ApplicationRepository } from "../db";
 import { canRunTestResetCommand } from "../runtimeGuards";
 import type { ShutdownState } from "../shutdown";
 import { beginInteraction, createShutdownState, endInteraction } from "../shutdown";
-import type { Application, Decision, InterviewReportWithApplication, ProfileInput, RoleAction } from "../types";
+import type {
+  Application,
+  Decision,
+  DiscordSyncReason,
+  InterviewReportWithApplication,
+  ProfileInput,
+  RoleAction,
+} from "../types";
 import { DECISIONS, RECOMMENDATIONS } from "../types";
 import { buildDiscordMessageLink, parseDiscordMessageLink } from "../utils/messageLink";
 import { logSafeError } from "../utils/safeLog";
@@ -39,6 +46,7 @@ import {
   buildApplicationResyncResultText,
   buildDecisionConfirmationMessage,
   buildDecisionResultText,
+  buildDiscordSyncStatusText,
   buildDecisionModal,
   buildDecisionPanelMessage,
   buildForumStarterMessage,
@@ -189,6 +197,12 @@ async function handleCommand(context: HandlerContext, interaction: ChatInputComm
       return;
     }
 
+    case "application-sync-status": {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      await handleApplicationSyncStatus(context, interaction);
+      return;
+    }
+
     case "test-reset-application": {
       if (!canRunTestResetCommand(context.config)) {
         await interaction.reply({
@@ -323,7 +337,19 @@ async function handleProfileSubmit(context: HandlerContext, interaction: ModalSu
   };
 
   const result = context.repository.upsertProfile(interaction.user.id, input);
-  await syncForumThread(context, result.application);
+  try {
+    const application = await syncForumThread(context, result.application);
+    context.repository.resolveDiscordSyncIssues(application.id, "forum_post");
+  } catch (error) {
+    logSafeError("profile_forum_update", error, "warn");
+    recordForumSyncIssue(context, result.application.id, error);
+    await interaction.editReply(
+      result.isNewApplication
+        ? "プロフィールを受け付けましたが、スタッフ用フォーラム投稿に失敗しました。スタッフが確認します。"
+        : "プロフィールを更新しましたが、スタッフ用フォーラム更新に失敗しました。スタッフが確認します。",
+    );
+    return;
+  }
 
   await interaction.editReply(
     result.isNewApplication
@@ -383,8 +409,10 @@ async function handleApplicationResync(
   try {
     application = await updateForumThreadForApplication(context, application, { createIfMissing: false });
     forumSynced = true;
+    context.repository.resolveDiscordSyncIssues(application.id, "forum_post");
   } catch (error) {
     logSafeError("application_resync_forum_update", error, "warn");
+    recordForumSyncIssue(context, application.id, error);
     notes.push(
       error instanceof ForumReferenceUnavailableError
         ? "既存フォーラム投稿を取得できませんでした"
@@ -398,15 +426,27 @@ async function handleApplicationResync(
         ...interviewReport,
         application,
       });
-      if (!interviewLogSynced) {
+      if (interviewLogSynced) {
+        context.repository.resolveDiscordSyncIssues(application.id, "interview_log", interviewReport.id);
+      } else {
+        recordInterviewLogSyncIssue(context, application.id, interviewReport.id, "interview_log_missing");
         notes.push("面接ログメッセージが見つかりませんでした");
       }
     } catch (error) {
       logSafeError("application_resync_interview_log_update", error, "warn");
+      recordInterviewLogSyncIssue(context, application.id, interviewReport.id, "interview_log_update_failed");
       notes.push("面接ログ表示の更新に失敗しました");
     }
   } else {
+    const resolvedOrphanLogIssues = context.repository.resolveDiscordSyncIssues(
+      application.id,
+      "interview_log",
+      null,
+    );
     notes.push("面接記録はまだありません");
+    if (resolvedOrphanLogIssues > 0) {
+      notes.push("DB未保存の面接ログ確認記録を解消しました");
+    }
   }
 
   await interaction.editReply(
@@ -415,6 +455,38 @@ async function handleApplicationResync(
       forumSynced,
       interviewLogSynced,
       notes,
+    }),
+  );
+}
+
+async function handleApplicationSyncStatus(
+  context: HandlerContext,
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
+  const user = interaction.options.getUser("user", false);
+  const applications = user ? context.repository.listApplicationsForUser(user.id) : [];
+  const issues = user
+    ? applications.flatMap((application) => context.repository.listOpenDiscordSyncIssues(application.id))
+    : context.repository.listOpenDiscordSyncIssues();
+  const applicationsById = new Map<number, Application>();
+
+  for (const application of applications) {
+    applicationsById.set(application.id, application);
+  }
+  for (const issue of issues) {
+    if (!applicationsById.has(issue.applicationId)) {
+      const application = context.repository.getApplicationById(issue.applicationId);
+      if (application) {
+        applicationsById.set(issue.applicationId, application);
+      }
+    }
+  }
+
+  await interaction.editReply(
+    buildDiscordSyncStatusText({
+      applicationsById,
+      issues,
+      showingAll: !user,
     }),
   );
 }
@@ -477,19 +549,55 @@ async function handleInterviewSubmit(
       logMessageId: logMessage.id,
     });
   } catch (error) {
-    await logMessage.delete().catch(() => undefined);
-    throw error;
+    const deleted = await logMessage.delete().then(
+      () => true,
+      () => false,
+    );
+    if (!deleted) {
+      context.repository.markDiscordSyncIssue({
+        applicationId: application.id,
+        interviewReportId: null,
+        target: "interview_log",
+        reason: "interview_log_update_failed",
+        detail: "面接ログ投稿後にDB保存へ失敗し、ログ削除も失敗しました。",
+      });
+    }
+    logSafeError("interview_report_db_save", error, "warn");
+    await interaction.editReply(
+      deleted
+        ? "面接ログ投稿後にDB保存へ失敗しました。投稿済みログは削除しました。応募状態を確認してからもう一度試してください。"
+        : "面接ログ投稿後にDB保存へ失敗しました。面接ログが残った可能性があります。面接ログチャンネルと /application-sync-status を確認してください。",
+    );
+    return;
   }
 
-  await logMessage.edit(buildInterviewLogMessage(report, context.config.guildId));
-  await updateForumThreadForApplication(context, report.application);
+  const discordUpdateNotes: string[] = [];
+  try {
+    await logMessage.edit(buildInterviewLogMessage(report, context.config.guildId));
+    context.repository.resolveDiscordSyncIssues(report.application.id, "interview_log", report.id);
+  } catch (error) {
+    logSafeError("interview_log_initial_edit", error, "warn");
+    recordInterviewLogSyncIssue(context, report.application.id, report.id, "interview_log_update_failed");
+    discordUpdateNotes.push("面接ログ表示の更新に失敗しました");
+  }
+  try {
+    await updateForumThreadForApplication(context, report.application);
+    context.repository.resolveDiscordSyncIssues(report.application.id, "forum_post");
+  } catch (error) {
+    logSafeError("interview_forum_update", error, "warn");
+    recordForumSyncIssue(context, report.application.id, error);
+    discordUpdateNotes.push("フォーラム表示の更新に失敗しました");
+  }
 
   await interaction.editReply(
-    `面接記録を保存しました。面接ログ: ${buildDiscordMessageLink(
-      context.config.guildId,
-      logMessage.channelId,
-      logMessage.id,
-    )}`,
+    appendDiscordUpdateWarning(
+      `面接記録を保存しました。面接ログ: ${buildDiscordMessageLink(
+        context.config.guildId,
+        logMessage.channelId,
+        logMessage.id,
+      )}`,
+      discordUpdateNotes,
+    ),
   );
 }
 
@@ -642,8 +750,10 @@ async function recordConfirmedDecision(
   const discordUpdateNotes: string[] = [];
   try {
     await updateForumThreadForApplication(context, result.application);
+    context.repository.resolveDiscordSyncIssues(result.application.id, "forum_post");
   } catch (error) {
     logSafeError("decision_forum_update", error, "warn");
+    recordForumSyncIssue(context, result.application.id, error);
     discordUpdateNotes.push("フォーラム表示の更新に失敗しました");
   }
   try {
@@ -652,10 +762,14 @@ async function recordConfirmedDecision(
       application: result.application,
     });
     if (!updated) {
+      recordInterviewLogSyncIssue(context, result.application.id, report.id, "interview_log_missing");
       discordUpdateNotes.push("面接ログメッセージが見つかりませんでした");
+    } else {
+      context.repository.resolveDiscordSyncIssues(result.application.id, "interview_log", report.id);
     }
   } catch (error) {
     logSafeError("decision_interview_log_update", error, "warn");
+    recordInterviewLogSyncIssue(context, result.application.id, report.id, "interview_log_update_failed");
     discordUpdateNotes.push("面接ログ表示の更新に失敗しました");
   }
 
@@ -688,8 +802,31 @@ export function appendDiscordUpdateWarning(reply: string, discordUpdateNotes: st
 
   return [
     reply,
-    `注意: DBには記録済みですが、Discord表示更新に失敗しました。手動確認してください。${discordUpdateNotes.join("。")}。`,
+    `注意: DBには記録済みですが、Discord表示更新に失敗しました。/application-sync-status と /application-resync で確認してください。${discordUpdateNotes.join("。")}。`,
   ].join("\n");
+}
+
+function recordForumSyncIssue(context: HandlerContext, applicationId: number, error: unknown): void {
+  context.repository.markDiscordSyncIssue({
+    applicationId,
+    interviewReportId: null,
+    target: "forum_post",
+    reason: error instanceof ForumReferenceUnavailableError ? "forum_fetch_failed" : "forum_update_failed",
+  });
+}
+
+function recordInterviewLogSyncIssue(
+  context: HandlerContext,
+  applicationId: number,
+  interviewReportId: number,
+  reason: DiscordSyncReason,
+): void {
+  context.repository.markDiscordSyncIssue({
+    applicationId,
+    interviewReportId,
+    target: "interview_log",
+    reason,
+  });
 }
 
 async function applyDecisionRoles(

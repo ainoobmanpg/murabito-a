@@ -88,6 +88,8 @@ SQLite DBは応募情報と面接情報を含むため、スタッフ以外が�
 
 DBスキーマはSQLiteの `PRAGMA user_version` で管理します。Bot更新時にスキーマが変わる場合は、先にバックアップと復元前検査を行ってください。
 
+Discord表示更新に失敗した場合は、`discord_sync_issues` に未同期対象、理由、検知日時を保存します。この記録には応募内容、面接メモ、合否理由を入れません。スタッフは `/application-sync-status` で未同期記録を確認し、`/application-resync` とDiscord側の権限・削除済み投稿を確認してください。
+
 `npm run db:backup` と `npm run db:restore:check` は、標準出力に応募内容、面接メモ、Discord IDを出さない方針です。ただし、バックアップDBファイル自体には保存データが含まれるため秘密情報として扱ってください。
 
 Bot本体、`preflight`、コマンド登録の例外ログは、操作種別と安全なエラー種別だけを出す方針です。応募内容、面接メモ、トークン、Discord IDを含む可能性がある例外メッセージやスタックトレースは、そのまま標準エラーへ展開しません。
@@ -107,7 +109,7 @@ Bot本体、`preflight`、コマンド登録の例外ログは、操作種別と
 
 応募者から削除依頼があった場合は、対象のDiscord投稿とSQLite DBの両方を確認する必要があります。
 
-現状、Botには完全な削除コマンドはありません。非技術者だけでDBを直接編集しないでください。必要に応じてBotを停止し、技術者または管理者がSQLite DBの該当行とDiscord上のフォーラム投稿・面接ログを手動で削除してください。削除対象には `applications`、`profile_revisions`、`interview_reports`、`decisions` が含まれます。
+現状、Botには完全な削除コマンドはありません。非技術者だけでDBを直接編集しないでください。必要に応じてBotを停止し、技術者または管理者がSQLite DBの該当行とDiscord上のフォーラム投稿・面接ログを手動で削除してください。削除対象には `applications`、`profile_revisions`、`interview_reports`、`decisions`、`discord_sync_issues` が含まれます。
 
 削除依頼を受けたときに記録する情報は、依頼日時、対象ユーザー、対応者、Discord投稿とDBの対応状況に留めます。公開場所へ応募内容や面接メモを貼らないでください。
 

@@ -18,7 +18,15 @@ import {
   interviewCreateId,
   interviewSubmitId,
 } from "../customIds";
-import type { Application, Decision, DecisionRecord, InterviewReportWithApplication } from "../types";
+import type {
+  Application,
+  Decision,
+  DecisionRecord,
+  DiscordSyncIssue,
+  DiscordSyncReason,
+  DiscordSyncTarget,
+  InterviewReportWithApplication,
+} from "../types";
 import { RECOMMENDATIONS } from "../types";
 import { buildDiscordMessageLink } from "../utils/messageLink";
 import { truncate } from "../utils/text";
@@ -85,6 +93,44 @@ export function buildApplicationResyncResultText(options: {
   return lines.join("\n");
 }
 
+export function buildDiscordSyncStatusText(options: {
+  applicationsById: Map<number, Application>;
+  issues: DiscordSyncIssue[];
+  showingAll: boolean;
+}): string {
+  if (options.issues.length === 0) {
+    return options.showingAll
+      ? "Discord表示の未同期記録はありません。"
+      : "この応募者のDiscord表示未同期記録はありません。";
+  }
+
+  const lines = [
+    options.showingAll
+      ? "Discord表示の未同期記録です。最新50件まで表示します。"
+      : "この応募者のDiscord表示未同期記録です。",
+  ];
+
+  for (const issue of options.issues.slice(0, 10)) {
+    const application = options.applicationsById.get(issue.applicationId);
+    const applicant = application ? `<@${application.discordUserId}> #${application.cycleNumber}` : "応募データ未取得";
+    lines.push(
+      [
+        `- ${applicant}`,
+        `対象: ${syncTargetLabel(issue.target)}`,
+        `理由: ${syncReasonLabel(issue.reason)}`,
+        `最終検知: ${issue.lastSeenAt}`,
+      ].join(" / "),
+    );
+  }
+
+  if (options.issues.length > 10) {
+    lines.push(`ほか ${options.issues.length - 10} 件があります。`);
+  }
+
+  lines.push("復旧: /application-resync を実行し、権限や削除済み投稿を確認してください。");
+  return lines.join("\n");
+}
+
 export function buildDecisionConfirmationMessage(options: {
   report: InterviewReportWithApplication;
   decision: Decision;
@@ -130,6 +176,28 @@ function formatManualNote(manualNote: string): string {
   }
 
   return `注意: ${manualNote}`;
+}
+
+function syncTargetLabel(target: DiscordSyncTarget): string {
+  switch (target) {
+    case "forum_post":
+      return "フォーラム投稿";
+    case "interview_log":
+      return "面接ログ";
+  }
+}
+
+function syncReasonLabel(reason: DiscordSyncReason): string {
+  switch (reason) {
+    case "forum_fetch_failed":
+      return "既存フォーラム参照を取得できません";
+    case "forum_update_failed":
+      return "フォーラム更新に失敗";
+    case "interview_log_missing":
+      return "面接ログメッセージなし";
+    case "interview_log_update_failed":
+      return "面接ログ更新に失敗";
+  }
 }
 
 function statusColor(status: Application["status"]): number {

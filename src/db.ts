@@ -6,6 +6,9 @@ import type {
   ApplicationStatus,
   Decision,
   DecisionRecord,
+  DiscordSyncIssue,
+  DiscordSyncReason,
+  DiscordSyncTarget,
   InterviewReport,
   InterviewReportWithApplication,
   ProfileInput,
@@ -16,7 +19,7 @@ import type {
 
 type SqliteDatabase = Database.Database;
 const SQL_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-const LATEST_SCHEMA_VERSION = 2;
+const LATEST_SCHEMA_VERSION = 3;
 const ROLE_ACTION_VALUES = [
   "accepted_role_added",
   "accepted_role_already_present",
@@ -25,6 +28,13 @@ const ROLE_ACTION_VALUES = [
   "rejected_role_not_configured",
   "no_role_change",
   "role_add_failed",
+] as const;
+const DISCORD_SYNC_TARGET_VALUES = ["forum_post", "interview_log"] as const;
+const DISCORD_SYNC_REASON_VALUES = [
+  "forum_fetch_failed",
+  "forum_update_failed",
+  "interview_log_missing",
+  "interview_log_update_failed",
 ] as const;
 
 interface ApplicationRow {
@@ -67,6 +77,18 @@ interface DecisionRow {
   created_at: string;
 }
 
+interface DiscordSyncIssueRow {
+  id: number;
+  application_id: number;
+  interview_report_id: number | null;
+  target: DiscordSyncTarget;
+  reason: DiscordSyncReason;
+  detail: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  resolved_at: string | null;
+}
+
 export interface AddInterviewReportInput {
   applicationId: number;
   interviewerUserId: string;
@@ -97,6 +119,14 @@ export interface ResetApplicationForTestResult {
   application: Application;
   deletedDecisionCount: number;
   deletedInterviewReportCount: number;
+}
+
+export interface MarkDiscordSyncIssueInput {
+  applicationId: number;
+  interviewReportId: number | null;
+  target: DiscordSyncTarget;
+  reason: DiscordSyncReason;
+  detail?: string | null;
 }
 
 function mapApplication(row: ApplicationRow): Application {
@@ -142,6 +172,20 @@ function mapDecision(row: DecisionRow): DecisionRecord {
     roleAction: row.role_action,
     manualNote: row.manual_note,
     createdAt: row.created_at,
+  };
+}
+
+function mapDiscordSyncIssue(row: DiscordSyncIssueRow): DiscordSyncIssue {
+  return {
+    id: row.id,
+    applicationId: row.application_id,
+    interviewReportId: row.interview_report_id,
+    target: row.target,
+    reason: row.reason,
+    detail: row.detail,
+    firstSeenAt: row.first_seen_at,
+    lastSeenAt: row.last_seen_at,
+    resolvedAt: row.resolved_at,
   };
 }
 
@@ -230,6 +274,22 @@ function applySchema(db: SqliteDatabase): void {
 
     CREATE INDEX IF NOT EXISTS idx_decisions_application
       ON decisions (application_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS discord_sync_issues (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+      interview_report_id INTEGER REFERENCES interview_reports(id) ON DELETE CASCADE,
+      target TEXT NOT NULL CHECK (target IN (${DISCORD_SYNC_TARGET_VALUES.map((value) => `'${value}'`).join(", ")})),
+      reason TEXT NOT NULL CHECK (reason IN (${DISCORD_SYNC_REASON_VALUES.map((value) => `'${value}'`).join(", ")})),
+      detail TEXT,
+      first_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      last_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      resolved_at TEXT,
+      UNIQUE (application_id, interview_report_id, target, reason, resolved_at)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_discord_sync_issues_open
+      ON discord_sync_issues (application_id, resolved_at, target);
   `);
   migrateSchema(db);
 }
@@ -241,6 +301,9 @@ function migrateSchema(db: SqliteDatabase): void {
   }
   if (currentVersion < 2) {
     migrateToVersion2(db);
+  }
+  if (currentVersion < 3) {
+    migrateToVersion3(db);
   }
 }
 
@@ -316,6 +379,10 @@ function migrateToVersion2(db: SqliteDatabase): void {
     `);
     setSchemaVersion(db, 2);
   })();
+}
+
+function migrateToVersion3(db: SqliteDatabase): void {
+  setSchemaVersion(db, 3);
 }
 
 export class ApplicationRepository {
@@ -565,6 +632,98 @@ export class ApplicationRepository {
     return row ? mapDecision(row) : null;
   }
 
+  public markDiscordSyncIssue(input: MarkDiscordSyncIssueInput): DiscordSyncIssue {
+    return this.db.transaction(() => {
+      const existing = this.db
+        .prepare(
+          `
+            SELECT *
+            FROM discord_sync_issues
+            WHERE application_id = ?
+              AND interview_report_id IS ?
+              AND target = ?
+              AND reason = ?
+              AND resolved_at IS NULL
+            ORDER BY id DESC
+            LIMIT 1
+          `,
+        )
+        .get(input.applicationId, input.interviewReportId, input.target, input.reason) as
+        | DiscordSyncIssueRow
+        | undefined;
+
+      if (existing) {
+        this.db
+          .prepare(
+            `
+              UPDATE discord_sync_issues
+              SET detail = ?,
+                  last_seen_at = ${SQL_NOW}
+              WHERE id = ?
+            `,
+          )
+          .run(input.detail ?? null, existing.id);
+        return this.requireDiscordSyncIssue(existing.id);
+      }
+
+      const result = this.db
+        .prepare(
+          `
+            INSERT INTO discord_sync_issues (
+              application_id,
+              interview_report_id,
+              target,
+              reason,
+              detail
+            )
+            VALUES (?, ?, ?, ?, ?)
+          `,
+        )
+        .run(input.applicationId, input.interviewReportId, input.target, input.reason, input.detail ?? null);
+
+      return this.requireDiscordSyncIssue(Number(result.lastInsertRowid));
+    })();
+  }
+
+  public resolveDiscordSyncIssues(
+    applicationId: number,
+    target: DiscordSyncTarget,
+    interviewReportId?: number | null,
+  ): number {
+    const result = this.db
+      .prepare(
+        `
+          UPDATE discord_sync_issues
+          SET resolved_at = ${SQL_NOW},
+              last_seen_at = ${SQL_NOW}
+          WHERE application_id = ?
+            AND target = ?
+            ${interviewReportId === undefined ? "" : "AND interview_report_id IS ?"}
+            AND resolved_at IS NULL
+        `,
+      )
+      .run(...(interviewReportId === undefined ? [applicationId, target] : [applicationId, target, interviewReportId]));
+
+    return result.changes;
+  }
+
+  public listOpenDiscordSyncIssues(applicationId?: number): DiscordSyncIssue[] {
+    const sql = `
+      SELECT *
+      FROM discord_sync_issues
+      WHERE resolved_at IS NULL
+      ${applicationId === undefined ? "" : "AND application_id = ?"}
+      ORDER BY last_seen_at DESC, id DESC
+      LIMIT 50
+    `;
+    const rows =
+      applicationId === undefined
+        ? (this.db.prepare(sql).all() as DiscordSyncIssueRow[])
+        : (this.db.prepare(sql).all(applicationId) as DiscordSyncIssueRow[]);
+
+    return rows.map(mapDiscordSyncIssue);
+  }
+
   public recordDecision(input: RecordDecisionInput): RecordDecisionResult {
     return this.db.transaction(() => {
       const report = this.requireInterviewReport(input.interviewReportId);
@@ -701,5 +860,16 @@ export class ApplicationRepository {
     }
 
     return mapDecision(row);
+  }
+
+  private requireDiscordSyncIssue(issueId: number): DiscordSyncIssue {
+    const row = this.db
+      .prepare("SELECT * FROM discord_sync_issues WHERE id = ?")
+      .get(issueId) as DiscordSyncIssueRow | undefined;
+    if (!row) {
+      throw new Error(`Discord同期課題が見つかりません: ${issueId}`);
+    }
+
+    return mapDiscordSyncIssue(row);
   }
 }
