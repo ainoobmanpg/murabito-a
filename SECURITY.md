@@ -39,7 +39,7 @@ DB、応募内容、面接メモ、ログが漏れた可能性がある場合:
 
 ## 保存されるデータ
 
-SQLite DBには次が保存されます。
+`APPLICATION_STORAGE=sqlite` では、SQLite DBに次が保存されます。
 
 - 応募者のDiscordユーザーID
 - サーバーで使いたい名前
@@ -59,12 +59,13 @@ Discord上にも次が投稿されます。
 
 - スタッフ用フォーラム: 応募者、応募サイクル、状態、名前、面談希望日程、紹介者/出戻り情報
 - 面接ログチャンネル: 応募者、面接官、推薦、状態、名前、面談希望日程、面接メモ、補足、フォーラムリンク、最新の合否操作
+- 応募検索監査チャンネル: `/application-find` の実行スタッフ、対象ユーザー、結果件数、実行日時。応募内容や面接メモは含めません
 
-通常のDiscord表示には、応募IDや面接記録IDなどの内部IDを出しません。ただし、Discordのメッセージリンク、チャンネルID、スレッドID、メッセージIDは保存データとして残ります。
+`APPLICATION_STORAGE=discord` では、スタッフ用フォーラムのstarter message embedと面接ログembedが主データです。footer metadataには応募ID、面接ログID、応募者ID、状態、サイクル、作成/更新日時、Discord参照IDを保存します。通常の表示文には「Application ID」のような内部名は出しませんが、Discordのメッセージリンク、チャンネルID、スレッドID、メッセージIDは保存データとして残ります。
 
 ## 閲覧範囲
 
-スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルはスタッフロールとBotだけが閲覧できるようにしてください。`@everyone` は閲覧拒否にします。
+スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネル、応募検索監査チャンネルはスタッフロールとBotだけが閲覧できるようにしてください。`@everyone` は閲覧拒否にします。
 
 スラッシュコマンドは実行時にスタッフロールを確認しますが、DiscordのUI上では非スタッフに表示される可能性があります。
 
@@ -81,9 +82,11 @@ Discord上にも次が投稿されます。
 
 このBotは応募運用に必要な最小限の情報だけを扱う前提です。
 
-## SQLite DBの取り扱い
+## 保存先の取り扱い
 
-SQLite DBは応募情報と面接情報を含むため、スタッフ以外が読めない場所に置いてください。バックアップも同じ扱いです。
+`APPLICATION_STORAGE=discord` ではSQLite DBを主データにしません。削除依頼や保存期間レビューでは、スタッフ用フォーラム、面接ログチャンネル、応募検索監査チャンネルを人間が確認してください。古いarchived threadの取得や検索はDiscord側の権限と保持状態に依存します。
+
+`APPLICATION_STORAGE=sqlite` のSQLite DBは応募情報と面接情報を含むため、スタッフ以外が読めない場所に置いてください。バックアップも同じ扱いです。
 
 このBotはWALモードでSQLiteを使います。稼働中に `bot.sqlite` だけをコピーしないでください。バックアップ手順は [docs/RUNBOOK.md](docs/RUNBOOK.md) を参照してください。
 
@@ -91,11 +94,11 @@ systemd例ではDBを `/var/lib/murabito-a/bot.sqlite`、バックアップを `
 
 DBスキーマはSQLiteの `PRAGMA user_version` で管理します。Bot更新時にスキーマが変わる場合は、先にバックアップと復元前検査を行ってください。
 
-Discord表示更新に失敗した場合は、`discord_sync_issues` に未同期対象、理由、検知日時を保存します。この記録には応募内容、面接メモ、合否理由を入れません。スタッフは `/application-sync-status` で未同期記録を確認し、`/application-resync` とDiscord側の権限・削除済み投稿を確認してください。
+`sqlite` モードでDiscord表示更新に失敗した場合は、`discord_sync_issues` に未同期対象、理由、検知日時を保存します。この記録には応募内容、面接メモ、合否理由を入れません。スタッフは `/application-sync-status` で未同期記録を確認し、`/application-resync` とDiscord側の権限・削除済み投稿を確認してください。`discord` モードではこれらの復旧コマンドは未対応です。
 
-`/application-find` の利用は `access_audit_logs` に記録します。この記録には応募内容、面接メモ、合否理由を入れません。保存期間レビューでは `npm run privacy:inspect -- --older-than-days 180` などで古い監査ログ件数を確認してください。
+`/application-find` の利用は、`sqlite` モードでは `access_audit_logs`、`discord` モードでは `APPLICATION_AUDIT_CHANNEL_ID` に記録します。この記録には応募内容、面接メモ、合否理由を入れません。保存期間レビューでは、SQLiteなら `npm run privacy:inspect -- --older-than-days 180`、Discordなら監査チャンネルを確認してください。
 
-`npm run db:backup` と `npm run db:restore:check` は、標準出力に応募内容、面接メモ、Discord IDを出さない方針です。ただし、バックアップDBファイル自体には保存データが含まれるため秘密情報として扱ってください。
+`npm run db:backup`、`npm run db:restore:check`、`npm run privacy:inspect` はSQLite向けです。標準出力に応募内容、面接メモ、Discord IDを出さない方針です。ただし、バックアップDBファイル自体には保存データが含まれるため秘密情報として扱ってください。
 
 Bot本体、`preflight`、コマンド登録の例外ログは、操作種別と安全なエラー種別だけを出す方針です。応募内容、面接メモ、トークン、Discord IDを含む可能性がある例外メッセージやスタックトレースは、そのまま標準エラーへ展開しません。
 
@@ -113,9 +116,9 @@ Bot本体、`preflight`、コマンド登録の例外ログは、操作種別と
 
 ## 削除依頼への基本方針
 
-応募者から削除依頼があった場合は、対象のDiscord投稿とSQLite DBの両方を確認する必要があります。
+応募者から削除依頼があった場合は、保存方式に応じて対象のDiscord投稿とSQLite DBを確認する必要があります。
 
-現状、Botには完全な削除コマンドはありません。非技術者だけでDBを直接編集しないでください。必要に応じてBotを停止し、技術者または管理者がSQLite DBの該当行とDiscord上のフォーラム投稿・面接ログを手動で削除してください。削除対象には `applications`、`profile_revisions`、`interview_reports`、`decisions`、`discord_sync_issues`、`access_audit_logs` が含まれます。
+現状、Botには完全な削除コマンドはありません。非技術者だけでDBを直接編集しないでください。`discord` モードではスタッフ用フォーラム、面接ログ、応募検索監査チャンネルを手動で確認します。`sqlite` モードでは必要に応じてBotを停止し、技術者または管理者がSQLite DBの該当行とDiscord上のフォーラム投稿・面接ログを手動で削除してください。削除対象には `applications`、`profile_revisions`、`interview_reports`、`decisions`、`discord_sync_issues`、`access_audit_logs` が含まれます。
 
 削除前の件数確認には次を使います。標準出力には応募内容、面接メモ、Discord IDの実値を出さず、対象件数とDiscord投稿種別ごとの件数だけを表示します。
 

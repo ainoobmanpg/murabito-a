@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type Database from "better-sqlite3";
-import { ApplicationRepository, openMemoryDatabase } from "../src/db";
+import { SqliteApplicationRepository, openMemoryDatabase } from "../src/db";
 
 describe("ApplicationRepository", () => {
   let db: Database.Database;
-  let repository: ApplicationRepository;
+  let repository: SqliteApplicationRepository;
 
   beforeEach(() => {
     db = openMemoryDatabase();
-    repository = new ApplicationRepository(db);
+    repository = new SqliteApplicationRepository(db);
   });
 
   afterEach(() => {

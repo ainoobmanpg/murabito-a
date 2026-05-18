@@ -164,6 +164,26 @@ export async function main(): Promise<void> {
       results.push(...checkPrivateChannelAccess("合否操作チャンネル", decisionChannel, guild.roles.everyone, staffRoles));
     }
 
+    if (config.applicationStorage === "discord") {
+      const auditChannel = config.applicationAuditChannelId
+        ? await guild.channels.fetch(config.applicationAuditChannelId)
+        : null;
+      if (!auditChannel || !auditChannel.isTextBased() || auditChannel.isDMBased()) {
+        results.push(fail("応募検索監査チャンネル", "通常のサーバーテキストチャンネルを指定してください。"));
+      } else {
+        results.push(pass("応募検索監査チャンネル", auditChannel.name));
+        results.push(
+          checkChannelPermissions("応募検索監査チャンネルのBot権限", auditChannel, botMember, [
+            PermissionsBitField.Flags.ViewChannel,
+            PermissionsBitField.Flags.SendMessages,
+            PermissionsBitField.Flags.EmbedLinks,
+            PermissionsBitField.Flags.ReadMessageHistory,
+          ]),
+        );
+        results.push(...checkPrivateChannelAccess("応募検索監査チャンネル", auditChannel, guild.roles.everyone, staffRoles));
+      }
+    }
+
     const logChannel = await guild.channels.fetch(config.interviewLogChannelId);
     if (!logChannel || !logChannel.isTextBased() || logChannel.isDMBased()) {
       results.push(fail("面接ログチャンネル", "通常のサーバーテキストチャンネルを指定してください。"));

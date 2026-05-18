@@ -40,10 +40,10 @@
 
 - Discord上の応募パネル、面接記録、合否操作パネルを使う
 - `/application-find user:@user` で応募履歴を確認する
-- `/application-sync-status` でDiscord表示の未同期記録を確認する
-- `/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>` でフォーラム投稿と面接ログ表示を再同期する
+- `APPLICATION_STORAGE=sqlite` のときだけ、`/application-sync-status` でDiscord表示の未同期記録を確認する
+- `APPLICATION_STORAGE=sqlite` のときだけ、`/application-resync user:@user` または `/application-resync interview-log-link:<面接ログリンク>` でフォーラム投稿と面接ログ表示を再同期する
 - `npm run preflight` の結果を見て、`OK` か `NG` かを確認する
-- `npm run db:backup` でバックアップを作る
+- `APPLICATION_STORAGE=sqlite` のときだけ、`npm run db:backup` でバックアップを作る
 - 困ったときに、秘密情報を伏せて技術者へ相談する
 
 ## やってはいけないこと
@@ -55,7 +55,7 @@
 - `TEST_ALLOW_ALL_STAFF=true`、`TEST_SKIP_ACCEPTED_ROLE=true`、`REGISTER_TEST_COMMANDS=true` を本番運用の安全設定として扱う
 - `/test-reset-application` を本番データに対して気軽に使う
 
-`/application-find` は、誰が誰の履歴を確認したかを監査ログに残します。応募内容や面接メモは監査ログに入りませんが、必要なときだけ使ってください。
+`/application-find` は、誰が誰の履歴を確認したかを監査ログに残します。`discord` モードでは `APPLICATION_AUDIT_CHANNEL_ID` に投稿され、`sqlite` モードではDBに保存されます。応募内容や面接メモは監査ログに入りませんが、必要なときだけ使ってください。
 
 ## 本番前に確認すること
 
@@ -69,9 +69,10 @@
 - Discord Developer Portalで `SERVER MEMBERS INTENT` が有効になっている
 - Botのロールが合格ロールより上にある。不合格ロールを使う場合は、そのロールより上にもある
 - スタッフ用フォーラム、面接ログチャンネル、合否操作チャンネルで `@everyone` の閲覧が拒否されている
+- `APPLICATION_STORAGE=discord` では、応募検索監査チャンネルもスタッフ以外が閲覧できない
 - `npm run preflight` がすべて `OK` になっている
-- `npm run db:backup` と `npm run db:restore:check -- --file <作成されたバックアップ>` が成功している
-- systemd timerなどの定期バックアップ、ログ確認、障害時の連絡先が決まっている
+- `APPLICATION_STORAGE=sqlite` では、`npm run db:backup` と `npm run db:restore:check -- --file <作成されたバックアップ>` が成功している
+- 保存方式に合わせたバックアップ、ログ確認、障害時の連絡先が決まっている
 
 ## 最初にCLIを使う場合
 
@@ -111,7 +112,7 @@ OKの見方: 表示された確認項目が `OK` で終わります。
 
 ### `npm run db:backup`
 
-使う場面: 本番投入前、運用者交代前、サーバー移行前、復元作業の前。
+使う場面: `APPLICATION_STORAGE=sqlite` での本番投入前、運用者交代前、サーバー移行前、復元作業の前。
 
 OKの見方: バックアップ先のファイル名、ファイルサイズ、復元前検査OKが表示されます。
 
@@ -121,7 +122,7 @@ OKの見方: バックアップ先のファイル名、ファイルサイズ、�
 
 ### `npm run privacy:inspect`
 
-使う場面: 削除依頼を受けたとき、古い応募データの件数を確認するとき。
+使う場面: `APPLICATION_STORAGE=sqlite` で削除依頼を受けたとき、古い応募データの件数を確認するとき。`discord` モードではスタッフ用フォーラム、面接ログ、応募検索監査チャンネルを確認します。
 
 OKの見方: 応募内容や面接メモではなく、対象件数だけが表示されます。
 

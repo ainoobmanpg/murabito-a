@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import type { ApplicationRepository } from "./storage";
 import type {
   Application,
   ApplicationStatus,
@@ -111,7 +112,7 @@ export interface AccessAuditLog {
 }
 
 export interface AddInterviewReportInput {
-  applicationId: number;
+  applicationId: string;
   interviewerUserId: string;
   recommendation: Recommendation;
   memo: string;
@@ -121,7 +122,7 @@ export interface AddInterviewReportInput {
 }
 
 export interface RecordDecisionInput {
-  interviewReportId: number;
+  interviewReportId: string;
   decision: Decision;
   actorUserId: string;
   reason: string | null;
@@ -143,8 +144,8 @@ export interface ResetApplicationForTestResult {
 }
 
 export interface MarkDiscordSyncIssueInput {
-  applicationId: number;
-  interviewReportId: number | null;
+  applicationId: string;
+  interviewReportId: string | null;
   target: DiscordSyncTarget;
   reason: DiscordSyncReason;
   detail?: string | null;
@@ -159,7 +160,7 @@ export interface RecordAccessAuditLogInput {
 
 function mapApplication(row: ApplicationRow): Application {
   return {
-    id: row.id,
+    id: String(row.id),
     discordUserId: row.discord_user_id,
     cycleNumber: row.cycle_number,
     status: row.status,
@@ -176,8 +177,8 @@ function mapApplication(row: ApplicationRow): Application {
 
 function mapInterviewReport(row: InterviewReportRow): InterviewReport {
   return {
-    id: row.id,
-    applicationId: row.application_id,
+    id: String(row.id),
+    applicationId: String(row.application_id),
     interviewerUserId: row.interviewer_user_id,
     recommendation: row.recommendation,
     memo: row.memo,
@@ -190,9 +191,9 @@ function mapInterviewReport(row: InterviewReportRow): InterviewReport {
 
 function mapDecision(row: DecisionRow): DecisionRecord {
   return {
-    id: row.id,
-    applicationId: row.application_id,
-    interviewReportId: row.interview_report_id,
+    id: String(row.id),
+    applicationId: String(row.application_id),
+    interviewReportId: String(row.interview_report_id),
     decision: row.decision,
     actorUserId: row.actor_user_id,
     reason: row.reason,
@@ -205,9 +206,9 @@ function mapDecision(row: DecisionRow): DecisionRecord {
 
 function mapDiscordSyncIssue(row: DiscordSyncIssueRow): DiscordSyncIssue {
   return {
-    id: row.id,
-    applicationId: row.application_id,
-    interviewReportId: row.interview_report_id,
+    id: String(row.id),
+    applicationId: String(row.application_id),
+    interviewReportId: row.interview_report_id === null ? null : String(row.interview_report_id),
     target: row.target,
     reason: row.reason,
     detail: row.detail,
@@ -464,14 +465,14 @@ function migrateToVersion4(db: SqliteDatabase): void {
   })();
 }
 
-export class ApplicationRepository {
+export class SqliteApplicationRepository implements ApplicationRepository {
   public constructor(private readonly db: SqliteDatabase) {}
 
   public close(): void {
     this.db.close();
   }
 
-  public getApplicationById(applicationId: number): Application | null {
+  public getApplicationById(applicationId: string): Application | null {
     const row = this.db
       .prepare("SELECT * FROM applications WHERE id = ?")
       .get(applicationId) as ApplicationRow | undefined;
@@ -587,7 +588,7 @@ export class ApplicationRepository {
         )
         .run(discordUserId, cycleNumber, input.serverName, input.availability, input.referrerOrReturn);
 
-      const applicationId = Number(result.lastInsertRowid);
+      const applicationId = String(result.lastInsertRowid);
       this.insertProfileRevision(applicationId, discordUserId, input);
       const application = this.requireApplication(applicationId);
 
@@ -596,7 +597,7 @@ export class ApplicationRepository {
   }
 
   public updateForumReference(
-    applicationId: number,
+    applicationId: string,
     forumThreadId: string,
     forumStarterMessageId: string | null,
   ): Application {
@@ -658,7 +659,7 @@ export class ApplicationRepository {
         )
         .run(input.applicationId);
 
-      const report = this.requireInterviewReport(Number(result.lastInsertRowid));
+      const report = this.requireInterviewReport(String(result.lastInsertRowid));
       return {
         ...report,
         application: this.requireApplication(input.applicationId),
@@ -666,7 +667,7 @@ export class ApplicationRepository {
     })();
   }
 
-  public getInterviewReportById(interviewReportId: number): InterviewReportWithApplication | null {
+  public getInterviewReportById(interviewReportId: string): InterviewReportWithApplication | null {
     const report = this.getInterviewReportOnlyById(interviewReportId);
     if (!report) {
       return null;
@@ -678,7 +679,7 @@ export class ApplicationRepository {
     };
   }
 
-  public getLatestInterviewReportForApplication(applicationId: number): InterviewReportWithApplication | null {
+  public getLatestInterviewReportForApplication(applicationId: string): InterviewReportWithApplication | null {
     const row = this.db
       .prepare(
         `
@@ -728,7 +729,7 @@ export class ApplicationRepository {
     };
   }
 
-  public getLatestDecisionForApplication(applicationId: number): DecisionRecord | null {
+  public getLatestDecisionForApplication(applicationId: string): DecisionRecord | null {
     const row = this.db
       .prepare(
         `
@@ -798,9 +799,9 @@ export class ApplicationRepository {
   }
 
   public resolveDiscordSyncIssues(
-    applicationId: number,
+    applicationId: string,
     target: DiscordSyncTarget,
-    interviewReportId?: number | null,
+    interviewReportId?: string | null,
   ): number {
     const result = this.db
       .prepare(
@@ -819,7 +820,7 @@ export class ApplicationRepository {
     return result.changes;
   }
 
-  public listOpenDiscordSyncIssues(applicationId?: number): DiscordSyncIssue[] {
+  public listOpenDiscordSyncIssues(applicationId?: string): DiscordSyncIssue[] {
     const sql = `
       SELECT *
       FROM discord_sync_issues
@@ -922,7 +923,7 @@ export class ApplicationRepository {
     })();
   }
 
-  private insertProfileRevision(applicationId: number, discordUserId: string, input: ProfileInput): void {
+  private insertProfileRevision(applicationId: string, discordUserId: string, input: ProfileInput): void {
     this.db
       .prepare(
         `
@@ -939,7 +940,7 @@ export class ApplicationRepository {
       .run(applicationId, discordUserId, input.serverName, input.availability, input.referrerOrReturn);
   }
 
-  private requireApplication(applicationId: number): Application {
+  private requireApplication(applicationId: string): Application {
     const application = this.getApplicationById(applicationId);
     if (!application) {
       throw new Error(`応募データが見つかりません: ${applicationId}`);
@@ -948,7 +949,7 @@ export class ApplicationRepository {
     return application;
   }
 
-  private getInterviewReportOnlyById(interviewReportId: number): InterviewReport | null {
+  private getInterviewReportOnlyById(interviewReportId: string): InterviewReport | null {
     const row = this.db
       .prepare("SELECT * FROM interview_reports WHERE id = ?")
       .get(interviewReportId) as InterviewReportRow | undefined;
@@ -956,7 +957,7 @@ export class ApplicationRepository {
     return row ? mapInterviewReport(row) : null;
   }
 
-  private requireInterviewReport(interviewReportId: number): InterviewReport {
+  private requireInterviewReport(interviewReportId: string): InterviewReport {
     const report = this.getInterviewReportOnlyById(interviewReportId);
     if (!report) {
       throw new Error(`面接記録が見つかりません: ${interviewReportId}`);

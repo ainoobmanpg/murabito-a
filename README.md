@@ -195,13 +195,14 @@ Windows PowerShellでは、`cp` の代わりに次でも大丈夫です。
 Copy-Item .env.example .env
 ```
 
-`.env` にDiscordのBotトークン、Application ID、サーバーID、チャンネルID、ロールID、フォーラムタグIDを入れます。`CLIENT_ID` はBotユーザーIDではなく、Discord Application IDです。`npm run deploy-commands` の前に必ず設定してください。
+`.env` にDiscordのBotトークン、Application ID、サーバーID、チャンネルID、ロールID、フォーラムタグIDを入れます。`APPLICATION_STORAGE` は既定で `discord` です。SQLite DBを主データにする従来運用では `sqlite` を指定してください。`CLIENT_ID` はBotユーザーIDではなく、Discord Application IDです。`npm run deploy-commands` の前に必ず設定してください。
 
 ## 環境変数
 
 | 変数 | 必須 | 形式 | デフォルト | 説明 |
 | --- | --- | --- | --- | --- |
 | `APP_NAME` | 任意 | 文字列 | `村人A` | パネルやモーダルの表示名 |
+| `APPLICATION_STORAGE` | 任意 | `discord` または `sqlite` | `discord` | 応募データの主保存先。`discord` はフォーラム投稿と面接ログを正にするDBなしモード |
 | `DISCORD_TOKEN` | 必須 | Botトークン | なし | 秘密情報。GitHubへ公開しない |
 | `CLIENT_ID` | 必須 | Discord snowflake | なし | Discord Application ID。コマンド登録に使用 |
 | `GUILD_ID` | 必須 | Discord snowflake | なし | 対象サーバーID |
@@ -210,6 +211,7 @@ Copy-Item .env.example .env
 | `SCHEDULE_FORUM_CHANNEL_ID` | 必須 | Discord snowflake | なし | スタッフ用応募フォーラム |
 | `INTERVIEW_LOG_CHANNEL_ID` | 必須 | Discord snowflake | なし | 面接ログ投稿先 |
 | `DECISION_PANEL_CHANNEL_ID` | 必須 | Discord snowflake | なし | 合否操作パネル投稿先 |
+| `APPLICATION_AUDIT_CHANNEL_ID` | `discord` で必須 | Discord snowflake | なし | `/application-find` の利用監査投稿先。応募内容や面接メモは投稿しない |
 | `STAFF_ROLE_IDS` | 必須 | CSVのDiscord snowflake | なし | スタッフ判定に使うロールID。例: `111,222` |
 | `TEST_ALLOW_ALL_STAFF` | 任意 | `true` または `false` | `false` | テスト用。`true` だとスタッフロールなしでスタッフ操作可能 |
 | `TEST_SKIP_ACCEPTED_ROLE` | 任意 | `true` または `false` | `false` | テスト用。`true` だと合否ロール変更を省略 |
@@ -221,7 +223,7 @@ Copy-Item .env.example .env
 | `FORUM_TAG_PASSED_ID` | 必須 | Discord snowflake | なし | `合格` タグID |
 | `FORUM_TAG_REJECTED_ID` | 必須 | Discord snowflake | なし | `不合格` タグID |
 | `FORUM_TAG_PENDING_ID` | 必須 | Discord snowflake | なし | `保留` タグID |
-| `DATABASE_PATH` | 任意 | ファイルパス | `./data/bot.sqlite` | SQLite DB保存先 |
+| `DATABASE_PATH` | `sqlite` で任意 | ファイルパス | `./data/bot.sqlite` | SQLite DB保存先 |
 
 ## Botに初期設定を作らせる
 
@@ -254,13 +256,13 @@ BOOTSTRAP_CATEGORY_ID=
 npm run preflight
 ```
 
-このチェックでは、チャンネル種別、フォーラムタグ、スタッフロール、合格ロール、不合格ロール、Bot権限、ロール順を確認します。`NG` が出た場合は、表示された内容に合わせてDiscord側の設定を直してください。
+このチェックでは、チャンネル種別、フォーラムタグ、スタッフロール、合格ロール、不合格ロール、Bot権限、ロール順を確認します。`APPLICATION_STORAGE=discord` では応募検索監査チャンネルも確認します。`NG` が出た場合は、表示された内容に合わせてDiscord側の設定を直してください。
 
 現在の `preflight` は `ManageRoles`、合否ロールとのロール階層、主要チャンネル権限、非公開チャンネルの `@everyone` 閲覧拒否、スタッフロールの閲覧可否、フォーラムタグを確認します。ただし、bootstrap時だけ必要な `ManageChannels`、すべてのフォーラム/スレッド継承設定までは完全には保証しません。手動権限表も合わせて確認してください。
 
 ## DBバックアップと復元前検査
 
-SQLite DBのバックアップは次で作成できます。`DATABASE_PATH` が未指定なら `./data/bot.sqlite` を読み、既定では `backups/murabito-a-YYYYMMDD-HHMMSS.sqlite` に出力します。
+`APPLICATION_STORAGE=sqlite` のSQLite DBバックアップは次で作成できます。`DATABASE_PATH` が未指定なら `./data/bot.sqlite` を読み、既定では `backups/murabito-a-YYYYMMDD-HHMMSS.sqlite` に出力します。`APPLICATION_STORAGE=discord` ではDBバックアップではなく、スタッフ用フォーラム、面接ログ、応募検索監査チャンネルのDiscord側バックアップ/権限管理を確認してください。
 
 ```bash
 npm run db:backup

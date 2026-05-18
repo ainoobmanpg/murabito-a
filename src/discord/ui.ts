@@ -30,6 +30,7 @@ import type {
 import { RECOMMENDATIONS } from "../types";
 import { buildDiscordMessageLink } from "../utils/messageLink";
 import { truncate } from "../utils/text";
+import { applicationMetadata, encodeMetadata, interviewMetadata } from "./metadata";
 
 export function statusLabel(status: Application["status"]): string {
   switch (status) {
@@ -94,7 +95,7 @@ export function buildApplicationResyncResultText(options: {
 }
 
 export function buildDiscordSyncStatusText(options: {
-  applicationsById: Map<number, Application>;
+  applicationsById: Map<string, Application>;
   issues: DiscordSyncIssue[];
   showingAll: boolean;
 }): string {
@@ -308,7 +309,7 @@ export function buildProfileModal(appName: string): ModalBuilder {
     );
 }
 
-export function buildInterviewModal(applicationId: number, appName: string): ModalBuilder {
+export function buildInterviewModal(applicationId: string, appName: string): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(interviewSubmitId(applicationId))
     .setTitle(modalTitle(appName, "面接記録"))
@@ -386,6 +387,7 @@ export function buildForumStarterMessage(application: Application) {
     .setTitle(`応募プロフィール: ${application.serverName}`)
     .setColor(statusColor(application.status))
     .addFields(fields)
+    .setFooter({ text: encodeMetadata(applicationMetadata(application)) })
     .setTimestamp(new Date(application.updatedAt));
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -454,6 +456,7 @@ export function buildInterviewLogMessage(
     .setTitle(`面接ログ: ${application.serverName}`)
     .setColor(statusColor(application.status))
     .addFields(fields)
+    .setFooter({ text: encodeMetadata(interviewMetadata(report, latestDecision)) })
     .setTimestamp(new Date(report.createdAt));
 
   return { embeds: [embed] };

@@ -1,6 +1,6 @@
 # Architecture
 
-村人AはDiscord Interactionを受け取り、SQLiteに応募状態を保存し、Discord上のフォーラム投稿と面接ログを更新するBotです。
+村人AはDiscord Interactionを受け取り、Discord上のフォーラム投稿と面接ログ、またはSQLiteに応募状態を保存するBotです。既定の `APPLICATION_STORAGE=discord` ではSQLiteを使わず、Botが作成したフォーラム投稿と面接ログEmbedのmetadataを主データにします。従来互換の `APPLICATION_STORAGE=sqlite` ではSQLiteを主データにし、Discord表示を同期します。
 
 ## 主なモジュール
 
@@ -10,7 +10,15 @@
 
 `src/db.ts`
 
-SQLite接続、スキーマ作成、マイグレーション、応募・プロフィール改訂・面接記録・合否記録の永続化を担当します。`openDatabase` は `foreign_keys = ON` と `journal_mode = WAL` を設定します。
+SQLite接続、スキーマ作成、マイグレーション、応募・プロフィール改訂・面接記録・合否記録の永続化を担当します。`SqliteApplicationRepository` が従来のDB保存を実装します。`openDatabase` は `foreign_keys = ON` と `journal_mode = WAL` を設定します。
+
+`src/discordStorage.ts`
+
+`APPLICATION_STORAGE=discord` 用の保存実装です。スタッフ用フォーラムのstarter message embedと面接ログembedを読み取り、footerの `murabito-a` metadataから応募ID、状態、サイクル、参照IDを復元します。SQLiteの復旧/同期管理テーブルは使いません。
+
+`src/storage.ts`
+
+handlerが使う保存インターフェースです。SQLite実装とDiscord実装の両方を同じ呼び出し形にそろえます。
 
 `src/discord/handlers.ts`
 
@@ -45,23 +53,23 @@ Discordメッセージリンクの組み立てと解析、長文の切り詰め�
 3. 応募者がボタンを押し、プロフィールモーダルを送信します。
 4. `src/domain/inputs.ts` が名前、日程、紹介者/出戻り情報を正規化します。日程は単一日付なら `YYYY/MM/DD` にそろえ、複数候補や時間帯、未定などの自由記述は文字数上限内でそのまま保存します。
 5. `ApplicationRepository.upsertProfile` が既存の未確定応募を更新するか、新しい応募サイクルを作ります。
-6. `profile_revisions` に改訂履歴を追加します。
+6. `sqlite` モードでは `profile_revisions` に改訂履歴を追加します。`discord` モードではフォーラム投稿の現在値を更新します。
 
 フォーラム投稿作成:
 
 1. 新規応募ならスタッフ用フォーラムにスレッドを作ります。
 2. 既存応募なら既存スレッドのスターターメッセージを更新します。
 3. 応募状態に対応するフォーラムタグを設定します。
-4. スレッドIDとスターターメッセージIDを `applications` に保存します。
+4. `sqlite` モードではスレッドIDとスターターメッセージIDを `applications` に保存します。`discord` モードではstarter message embedのmetadataへ保存します。
 
-通常の応募更新では、既存スレッドが取得できない場合に新しいスレッドを作り直します。`/application-resync` では、一時的なAPI失敗や権限問題で重複スレッドを作らないよう、新規作成せず手動確認へ回します。表示更新に失敗した場合は `discord_sync_issues` に未同期記録を残します。
+通常の応募更新では、既存スレッドが取得できない場合に新しいスレッドを作り直します。`sqlite` モードの `/application-resync` では、一時的なAPI失敗や権限問題で重複スレッドを作らないよう、新規作成せず手動確認へ回します。表示更新に失敗した場合は `discord_sync_issues` に未同期記録を残します。`discord` モードでは `/application-resync` と `/application-sync-status` は未対応です。
 
 面接ログ作成:
 
 1. スタッフがフォーラム投稿の「面接記録を作成」ボタンを押します。
 2. 面接記録モーダルで推薦、面接メモ、補足を入力します。
 3. Botが面接ログチャンネルにログEmbedを投稿します。
-4. `interview_reports` にログチャンネルIDとメッセージIDを含めて保存します。
+4. `sqlite` モードでは `interview_reports` にログチャンネルIDとメッセージIDを含めて保存します。`discord` モードでは面接ログembedのmetadataに保存します。
 5. 応募状態を `interviewed` に更新し、フォーラムタグと投稿を更新します。
 
 合否記録:
@@ -69,17 +77,17 @@ Discordメッセージリンクの組み立てと解析、長文の切り詰め�
 1. スタッフが合否操作パネルから合格、不合格、保留を選びます。
 2. 面接ログメッセージリンクと理由・メモを入力します。
 3. Botがリンクを解析し、対象の応募者、現在状態、推薦、面接官、希望日程をephemeralで表示します。
-4. スタッフが「この対象で確定」ボタンを押したときだけ `decisions` に合否操作を保存します。
-5. `applications.status` を `passed`、`rejected`、`pending` のいずれかへ更新します。
+4. スタッフが「この対象で確定」ボタンを押したときだけ合否操作を保存します。`sqlite` モードでは `decisions`、`discord` モードでは面接ログembed metadataとDiscord表示を更新します。
+5. 応募状態を `passed`、`rejected`、`pending` のいずれかへ更新します。
 6. フォーラムタグと面接ログEmbedを更新します。
 
 確定前確認はBotプロセスのメモリに短時間だけ保持します。期限切れ、Bot再起動、別スタッフによる確定操作では保存せず、合否操作パネルから再入力する方針です。
 
 表示再同期:
 
-`/application-sync-status` はDB上の未同期記録を確認します。応募内容や面接メモは表示せず、対象者、応募サイクル、未同期対象、理由だけをスタッフへephemeralで返します。
+`/application-sync-status` は `sqlite` モードでDB上の未同期記録を確認します。応募内容や面接メモは表示せず、対象者、応募サイクル、未同期対象、理由だけをスタッフへephemeralで返します。
 
-`/application-resync user:@user` は指定ユーザーの最新応募をDBから読み、フォーラム投稿と最新面接ログEmbedを再更新します。`/application-resync interview-log-link:<面接ログリンク>` は指定した面接ログに紐づく応募を読み、フォーラム投稿とその面接ログEmbedを再更新します。どちらもDB上の応募状態や合否記録は変更しません。合否記録後のDiscord表示更新失敗や、面接ログ編集失敗の復旧入口です。再同期に成功した対象は `discord_sync_issues.resolved_at` を更新します。
+`/application-resync user:@user` は `sqlite` モードで指定ユーザーの最新応募をDBから読み、フォーラム投稿と最新面接ログEmbedを再更新します。`/application-resync interview-log-link:<面接ログリンク>` は指定した面接ログに紐づく応募を読み、フォーラム投稿とその面接ログEmbedを再更新します。どちらもDB上の応募状態や合否記録は変更しません。合否記録後のDiscord表示更新失敗や、面接ログ編集失敗の復旧入口です。再同期に成功した対象は `discord_sync_issues.resolved_at` を更新します。
 
 合否ロール更新:
 
@@ -129,7 +137,7 @@ pending -> rejected
 
 ## 保存項目
 
-SQLiteには次が保存されます。
+`APPLICATION_STORAGE=sqlite` のSQLiteには次が保存されます。
 
 - 応募者DiscordユーザーID
 - サーバーで使いたい名前
@@ -143,11 +151,13 @@ SQLiteには次が保存されます。
 - Discordフォーラム、面接ログ、メッセージリンクの参照ID
 - 応募履歴検索の監査ログ。実行スタッフ、対象ユーザー、結果件数、実行日時だけを保存し、応募内容や面接メモは保存しません
 
-同じ情報の一部はDiscordのスタッフ用フォーラムと面接ログチャンネルにも投稿されます。
+`APPLICATION_STORAGE=discord` では、同じ情報のうち現在の応募プロフィールはスタッフ用フォーラム、面接記録と合否の最新情報は面接ログチャンネルに保存されます。footer metadataには応募ID、面接ログID、応募者ID、状態、サイクル、作成/更新日時、Discord参照IDを入れます。応募履歴検索の監査は `APPLICATION_AUDIT_CHANNEL_ID` へ投稿し、応募内容や面接メモは含めません。
+
+Discordモードは最小運用向けです。古いarchived threadの走査、削除依頼、監査ログ確認はDiscord側の権限、検索性、保持設定に依存します。metadataがない古い投稿は自動復元対象外です。
 
 ## スキーマ変更方針
 
-起動時に `CREATE TABLE IF NOT EXISTS` と `CREATE INDEX IF NOT EXISTS` を実行したうえで、SQLiteの `PRAGMA user_version` を使ってスキーマバージョンを管理します。
+`APPLICATION_STORAGE=sqlite` では、起動時に `CREATE TABLE IF NOT EXISTS` と `CREATE INDEX IF NOT EXISTS` を実行したうえで、SQLiteの `PRAGMA user_version` を使ってスキーマバージョンを管理します。
 
 現在の最新スキーマバージョンは `4` です。
 

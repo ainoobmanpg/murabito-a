@@ -2,10 +2,12 @@ import "dotenv/config";
 import path from "node:path";
 import { DEFAULT_APP_NAME } from "./branding";
 import { assertProductionSafeConfig, isProductionEnv, parseEnvBoolean } from "./runtimeGuards";
+import type { ApplicationStorageMode } from "./storage";
 
 export interface BotConfig {
   appName: string;
   isProduction: boolean;
+  applicationStorage: ApplicationStorageMode;
   discordToken: string;
   clientId: string;
   guildId: string;
@@ -13,6 +15,7 @@ export interface BotConfig {
   scheduleForumChannelId: string;
   interviewLogChannelId: string;
   decisionPanelChannelId: string;
+  applicationAuditChannelId: string | null;
   staffRoleIds: string[];
   testAllowAllStaff: boolean;
   testSkipAcceptedRole: boolean;
@@ -80,6 +83,15 @@ function optionalSnowflake(name: string): string | null {
   return value;
 }
 
+function parseApplicationStorage(): ApplicationStorageMode {
+  const value = process.env.APPLICATION_STORAGE?.trim() || "discord";
+  if (value !== "discord" && value !== "sqlite") {
+    throw new Error("APPLICATION_STORAGE は discord または sqlite を指定してください。");
+  }
+
+  return value;
+}
+
 export function loadConfig(): BotConfig {
   const missing = REQUIRED_ENV.filter((name) => !process.env[name]?.trim());
   if (missing.length > 0) {
@@ -99,9 +111,16 @@ export function loadConfig(): BotConfig {
     throw new Error("REJECTED_ROLE_ID は ACCEPTED_ROLE_ID と別のロールIDを指定してください。");
   }
 
+  const applicationStorage = parseApplicationStorage();
+  const applicationAuditChannelId = optionalSnowflake("APPLICATION_AUDIT_CHANNEL_ID");
+  if (applicationStorage === "discord" && !applicationAuditChannelId) {
+    throw new Error("APPLICATION_STORAGE=discord では APPLICATION_AUDIT_CHANNEL_ID が必須です。");
+  }
+
   const config: BotConfig = {
     appName: process.env.APP_NAME?.trim() || DEFAULT_APP_NAME,
     isProduction: isProductionEnv(),
+    applicationStorage,
     discordToken: requireEnv("DISCORD_TOKEN"),
     clientId: requireSnowflake("CLIENT_ID"),
     guildId: requireSnowflake("GUILD_ID"),
@@ -109,6 +128,7 @@ export function loadConfig(): BotConfig {
     scheduleForumChannelId: requireSnowflake("SCHEDULE_FORUM_CHANNEL_ID"),
     interviewLogChannelId: requireSnowflake("INTERVIEW_LOG_CHANNEL_ID"),
     decisionPanelChannelId: requireSnowflake("DECISION_PANEL_CHANNEL_ID"),
+    applicationAuditChannelId,
     staffRoleIds,
     testAllowAllStaff: parseEnvBoolean(process.env.TEST_ALLOW_ALL_STAFF),
     testSkipAcceptedRole: parseEnvBoolean(process.env.TEST_SKIP_ACCEPTED_ROLE),

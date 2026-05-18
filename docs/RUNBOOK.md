@@ -252,7 +252,7 @@ sudo systemctl list-timers murabito-a-backup.timer
 
 ## SQLiteバックアップ
 
-いつ使うか: 本番投入前、運用者交代前、別ホスト移行前、復元作業の前、定期バックアップ。
+いつ使うか: `APPLICATION_STORAGE=sqlite` での本番投入前、運用者交代前、別ホスト移行前、復元作業の前、定期バックアップ。`APPLICATION_STORAGE=discord` ではこの手順ではなく、スタッフ用フォーラム、面接ログ、応募検索監査チャンネルの権限、保持、Discord側のバックアップ方針を確認します。
 
 SQLiteはWALモードで動作します。稼働中に `bot.sqlite` だけコピーすると、直近の変更が `bot.sqlite-wal` に残っていて不完全なバックアップになる可能性があります。
 
@@ -363,7 +363,9 @@ WALファイルを含むバックアップから戻す場合は、3ファイル�
 
 いつ使うか: 応募者から削除依頼があったとき、古い応募データを見直すとき、応募履歴検索の監査ログを確認するとき。
 
-削除依頼では、まず対象件数だけを確認します。このコマンドはDBやDiscord投稿を削除しません。応募内容、面接メモ、Discord IDの実値も表示しません。
+`APPLICATION_STORAGE=discord` では、スタッフ用フォーラム、面接ログチャンネル、応募検索監査チャンネルを人間が確認します。Botが作成したembed footerのmetadataが復元手がかりです。古いarchived threadの走査や監査ログ確認はDiscord側の権限、検索性、保持設定に依存します。
+
+`APPLICATION_STORAGE=sqlite` の削除依頼では、まず対象件数だけを確認します。このコマンドはDBやDiscord投稿を削除しません。応募内容、面接メモ、Discord IDの実値も表示しません。
 
 ```bash
 npm run privacy:inspect -- --user <DiscordユーザーID>
@@ -371,7 +373,7 @@ npm run privacy:inspect -- --user <DiscordユーザーID>
 
 成功の見方: `applications`、`profile_revisions`、`interview_reports`、`decisions`、`discord_sync_issues`、`access_audit_*`、Discord投稿種別ごとの件数が表示されます。
 
-次に、Botを停止し、バックアップと復元前検査を通してから、技術者または管理者がDBとDiscord投稿を手動で削除します。削除対象にはSQLiteの応募関連行だけでなく、スタッフ用フォーラム投稿、面接ログ、バックアップに残るコピーも含まれ得ます。
+次に、Botを停止し、バックアップと復元前検査を通してから、技術者または管理者がDBとDiscord投稿を手動で削除します。削除対象にはSQLiteの応募関連行だけでなく、スタッフ用フォーラム投稿、面接ログ、バックアップに残るコピーも含まれ得ます。`discord` モードではDB手順を省き、Discord投稿と監査チャンネルを手動確認します。
 
 保存期間レビューでは、確定済み応募や監査ログの古い件数を確認します。初期方針では、合格・不合格で確定した応募、面接ログ、合否記録、応募履歴検索の監査ログを180日目安で削除またはアーカイブ対象として見直します。
 

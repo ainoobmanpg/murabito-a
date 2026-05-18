@@ -11,11 +11,11 @@ export const CUSTOM_IDS = {
   decisionCancelPrefix: "decision:cancel:",
 } as const;
 
-export function interviewCreateId(applicationId: number): string {
+export function interviewCreateId(applicationId: string): string {
   return `${CUSTOM_IDS.interviewCreatePrefix}${applicationId}`;
 }
 
-export function interviewSubmitId(applicationId: number): string {
+export function interviewSubmitId(applicationId: string): string {
   return `${CUSTOM_IDS.interviewSubmitPrefix}${applicationId}`;
 }
 
@@ -33,15 +33,6 @@ export function decisionConfirmId(nonce: string): string {
 
 export function decisionCancelId(nonce: string): string {
   return `${CUSTOM_IDS.decisionCancelPrefix}${nonce}`;
-}
-
-export function parseNumericSuffix(customId: string, prefix: string): number | null {
-  if (!customId.startsWith(prefix)) {
-    return null;
-  }
-
-  const value = Number(customId.slice(prefix.length));
-  return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
 export function parseOpaqueSuffix(customId: string, prefix: string): string | null {

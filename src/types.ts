@@ -45,7 +45,7 @@ export interface ProfileInput {
 }
 
 export interface Application extends ProfileInput {
-  id: number;
+  id: string;
   discordUserId: string;
   cycleNumber: number;
   status: ApplicationStatus;
@@ -57,15 +57,15 @@ export interface Application extends ProfileInput {
 }
 
 export interface ProfileRevision extends ProfileInput {
-  id: number;
-  applicationId: number;
+  id: string;
+  applicationId: string;
   discordUserId: string;
   submittedAt: string;
 }
 
 export interface InterviewReport {
-  id: number;
-  applicationId: number;
+  id: string;
+  applicationId: string;
   interviewerUserId: string;
   recommendation: Recommendation;
   memo: string;
@@ -80,9 +80,9 @@ export interface InterviewReportWithApplication extends InterviewReport {
 }
 
 export interface DecisionRecord {
-  id: number;
-  applicationId: number;
-  interviewReportId: number;
+  id: string;
+  applicationId: string;
+  interviewReportId: string;
   decision: Decision;
   actorUserId: string;
   reason: string | null;
@@ -93,9 +93,9 @@ export interface DecisionRecord {
 }
 
 export interface DiscordSyncIssue {
-  id: number;
-  applicationId: number;
-  interviewReportId: number | null;
+  id: string;
+  applicationId: string;
+  interviewReportId: string | null;
   target: DiscordSyncTarget;
   reason: DiscordSyncReason;
   detail: string | null;

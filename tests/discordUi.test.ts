@@ -6,6 +6,7 @@ import {
   parseOpaqueSuffix,
 } from "../src/customIds";
 import { appendDiscordUpdateWarning, isBotPanelMessage } from "../src/discord/handlers";
+import { decodeMetadata } from "../src/discord/metadata";
 import {
   buildApplicationResyncResultText,
   buildDecisionConfirmationMessage,
@@ -15,7 +16,7 @@ import {
   buildInterviewLogMessage,
   buildProfilePanelMessage,
 } from "../src/discord/ui";
-import type { Application, DiscordSyncIssue, InterviewReportWithApplication } from "../src/types";
+import type { Application, DecisionRecord, DiscordSyncIssue, InterviewReportWithApplication } from "../src/types";
 
 describe("buildDecisionResultText", () => {
   it("labels the application status separately from warnings", () => {
@@ -129,9 +130,9 @@ describe("buildDiscordSyncStatusText", () => {
   it("lists pending Discord sync issues without profile text or internal issue IDs", () => {
     const application = buildApplication();
     const issue: DiscordSyncIssue = {
-      id: 987,
+      id: "987",
       applicationId: application.id,
-      interviewReportId: 456,
+      interviewReportId: "456",
       target: "interview_log",
       reason: "interview_log_missing",
       detail: "internal detail",
@@ -157,7 +158,7 @@ describe("buildDiscordSyncStatusText", () => {
 
 describe("Discord embeds", () => {
   const application: Application = {
-    id: 123,
+    id: "123",
     discordUserId: "111111111111111111",
     cycleNumber: 1,
     status: "interviewed",
@@ -171,10 +172,17 @@ describe("Discord embeds", () => {
     decidedAt: null,
   };
 
-  it("does not show the internal application ID on forum posts", () => {
+  it("stores machine-readable application metadata on forum posts", () => {
     const embed = buildForumStarterMessage(application).embeds[0].toJSON();
 
-    expect(embed.footer).toBeUndefined();
+    const metadata = decodeMetadata(embed);
+    expect(metadata?.kind).toBe("application");
+    expect(metadata).toMatchObject({
+      applicationId: "123",
+      applicantId: "111111111111111111",
+      status: "interviewed",
+      cycleNumber: 1,
+    });
     expect(JSON.stringify(embed)).not.toContain("Application ID");
   });
 
@@ -186,14 +194,48 @@ describe("Discord embeds", () => {
     expect(embed.description).toContain("認証情報");
   });
 
-  it("does not show internal IDs on interview logs", () => {
+  it("stores machine-readable interview metadata on interview logs", () => {
     const report = buildInterviewReport(application);
 
     const embed = buildInterviewLogMessage(report, "777777777777777777").embeds[0].toJSON();
 
-    expect(embed.footer).toBeUndefined();
+    const metadata = decodeMetadata(embed);
+    expect(metadata?.kind).toBe("interview");
+    expect(metadata).toMatchObject({
+      interviewReportId: "456",
+      applicationId: "123",
+      applicantId: "111111111111111111",
+    });
     expect(JSON.stringify(embed)).not.toContain("Interview Report ID");
     expect(JSON.stringify(embed)).not.toContain("Application ID");
+  });
+
+  it("keeps free-form decision reasons out of interview footer metadata", () => {
+    const report = buildInterviewReport({ ...application, status: "passed", decidedAt: "2026-05-17T00:00:00.000Z" });
+    const decision: DecisionRecord = {
+      id: "decision-1",
+      applicationId: application.id,
+      interviewReportId: report.id,
+      decision: "passed",
+      actorUserId: "999999999999999999",
+      reason: '"'.repeat(1000),
+      interviewLogLink: "https://discord.com/channels/777777777777777777/555555555555555555/666666666666666666",
+      roleAction: "accepted_role_added",
+      manualNote: "Discordロール: 合格ロールを付与しました。",
+      createdAt: "2026-05-17T00:00:00.000Z",
+    };
+
+    const embed = buildInterviewLogMessage(report, "777777777777777777", decision).embeds[0].toJSON();
+    const footerText = embed.footer?.text ?? "";
+
+    expect(footerText.length).toBeLessThanOrEqual(2048);
+    expect(footerText).not.toContain(decision.reason);
+    expect(JSON.stringify(embed)).toContain("理由:");
+    expect(decodeMetadata(embed)).toMatchObject({
+      kind: "interview",
+      decision: "passed",
+      decisionActorUserId: "999999999999999999",
+    });
   });
 
   it("matches existing bot panel messages by title", () => {
@@ -223,7 +265,7 @@ describe("Discord embeds", () => {
 
 function buildInterviewReport(application: Application = buildApplication()): InterviewReportWithApplication {
   return {
-    id: 456,
+    id: "456",
     applicationId: application.id,
     interviewerUserId: "444444444444444444",
     recommendation: "合格寄り",
@@ -238,7 +280,7 @@ function buildInterviewReport(application: Application = buildApplication()): In
 
 function buildApplication(): Application {
   return {
-    id: 123,
+    id: "123",
     discordUserId: "111111111111111111",
     cycleNumber: 1,
     status: "interviewed",

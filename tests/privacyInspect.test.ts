@@ -1,15 +1,15 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ApplicationRepository, openMemoryDatabase } from "../src/db";
+import { SqliteApplicationRepository, openMemoryDatabase } from "../src/db";
 import { inspectRetentionCandidates, inspectUserPrivacy, isValidDateOnly } from "../src/scripts/privacyInspect";
 
 describe("privacy inspection", () => {
   let db: Database.Database;
-  let repository: ApplicationRepository;
+  let repository: SqliteApplicationRepository;
 
   beforeEach(() => {
     db = openMemoryDatabase();
-    repository = new ApplicationRepository(db);
+    repository = new SqliteApplicationRepository(db);
   });
 
   afterEach(() => {

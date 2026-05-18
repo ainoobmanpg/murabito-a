@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ApplicationRepository, openDatabase } from "../src/db";
+import { SqliteApplicationRepository, openDatabase } from "../src/db";
 
 describe("DB schema migrations", () => {
   const tempDirs: string[] = [];
@@ -20,7 +20,7 @@ describe("DB schema migrations", () => {
     createVersion0Database(dbPath);
 
     const db = openDatabase(dbPath);
-    const repository = new ApplicationRepository(db);
+    const repository = new SqliteApplicationRepository(db);
 
     try {
       expect(db.pragma("user_version", { simple: true })).toBe(4);
@@ -33,11 +33,11 @@ describe("DB schema migrations", () => {
         .get() as { count: number };
       expect(auditTable.count).toBe(1);
 
-      const oldDecision = repository.getLatestDecisionForApplication(1);
+      const oldDecision = repository.getLatestDecisionForApplication("1");
       expect(oldDecision?.roleAction).toBe("no_role_change");
 
       const report = repository.addInterviewReport({
-        applicationId: 1,
+        applicationId: "1",
         interviewerUserId: "222222222222222222",
         recommendation: "不合格寄り",
         memo: "追加の面接メモ",
@@ -55,7 +55,7 @@ describe("DB schema migrations", () => {
         manualNote: "Discordロール: 不合格ロールを付与しました。",
       });
 
-      expect(repository.getLatestDecisionForApplication(1)?.roleAction).toBe("rejected_role_added");
+      expect(repository.getLatestDecisionForApplication("1")?.roleAction).toBe("rejected_role_added");
     } finally {
       repository.close();
     }

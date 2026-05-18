@@ -1,15 +1,21 @@
 import { loadConfig } from "./config";
-import { ApplicationRepository, openDatabase } from "./db";
+import { SqliteApplicationRepository, openDatabase } from "./db";
+import { DiscordApplicationRepository } from "./discordStorage";
 import { createBotClient } from "./discord/handlers";
 import { createShutdownState, stopAcceptingAndDrain } from "./shutdown";
 import { logSafeError } from "./utils/safeLog";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const db = openDatabase(config.databasePath);
-  const repository = new ApplicationRepository(db);
+  const repository =
+    config.applicationStorage === "sqlite"
+      ? new SqliteApplicationRepository(openDatabase(config.databasePath))
+      : new DiscordApplicationRepository(config);
   const shutdownState = createShutdownState();
   const client = createBotClient(config, repository, shutdownState);
+  if (repository instanceof DiscordApplicationRepository) {
+    repository.setClient(client);
+  }
 
   const shutdown = async () => {
     console.log("終了処理を開始します...");

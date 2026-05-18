@@ -6,6 +6,7 @@ import process from "node:process";
 import readline from "node:readline/promises";
 
 const REQUIRED_KEYS = [
+  "APPLICATION_STORAGE",
   "DISCORD_TOKEN",
   "CLIENT_ID",
   "GUILD_ID",
@@ -13,6 +14,7 @@ const REQUIRED_KEYS = [
   "SCHEDULE_FORUM_CHANNEL_ID",
   "INTERVIEW_LOG_CHANNEL_ID",
   "DECISION_PANEL_CHANNEL_ID",
+  "APPLICATION_AUDIT_CHANNEL_ID",
   "STAFF_ROLE_IDS",
   "ACCEPTED_ROLE_ID",
   "FORUM_TAG_UNINTERVIEWED_ID",
@@ -29,6 +31,7 @@ const SNOWFLAKE_KEYS = new Set([
   "SCHEDULE_FORUM_CHANNEL_ID",
   "INTERVIEW_LOG_CHANNEL_ID",
   "DECISION_PANEL_CHANNEL_ID",
+  "APPLICATION_AUDIT_CHANNEL_ID",
   "ACCEPTED_ROLE_ID",
   "REJECTED_ROLE_ID",
   "BOOTSTRAP_CATEGORY_ID",
@@ -150,6 +153,11 @@ function validateEnvValue(key, value) {
   if (!value.trim()) {
     return `${key} が未設定です。`;
   }
+  if (key === "APPLICATION_STORAGE") {
+    return value.trim() === "discord" || value.trim() === "sqlite"
+      ? null
+      : "APPLICATION_STORAGE は discord または sqlite を指定してください。";
+  }
   if (key === "STAFF_ROLE_IDS") {
     const ids = value
       .split(",")
@@ -167,6 +175,9 @@ function validateEnvValue(key, value) {
 function collectEnvProblems(values) {
   const problems = [];
   for (const key of REQUIRED_KEYS) {
+    if (key === "APPLICATION_AUDIT_CHANNEL_ID" && (values.get("APPLICATION_STORAGE") ?? "discord") === "sqlite") {
+      continue;
+    }
     const problem = validateEnvValue(key, values.get(key) ?? "");
     if (problem) {
       problems.push(problem);
@@ -295,6 +306,9 @@ async function prepareEnv(options, paths, rl) {
   const currentValues = new Map(env.values);
 
   for (const key of REQUIRED_KEYS) {
+    if (key === "APPLICATION_AUDIT_CHANNEL_ID" && (currentValues.get("APPLICATION_STORAGE") ?? "discord") === "sqlite") {
+      continue;
+    }
     const currentValue = currentValues.get(key) ?? "";
     if (!validateEnvValue(key, currentValue)) {
       continue;
