@@ -1,126 +1,39 @@
-# エージェント作業ルール
+# 村人A
 
-このリポジトリは、Discord Bot「村人A」の試験運用向けコードです。本番運用を前提にせず、秘密情報と応募データを守ることを最優先にしてください。
+このrepoは、Discord Bot「村人A」の試験運用codeです。本番安全性を仮定せず、応募data、面接記録、秘密情報を守ります。
 
-このファイルはリポジトリ全体に適用されます。より深い階層に別の `AGENTS.md` がある場合は、そちらの指示を優先してください。
+## 正本
 
-## 基本方針
+- setupと本番前確認: [README.md](README.md)
+- data flowとmodule責務: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 運用と障害対応: [docs/RUNBOOK.md](docs/RUNBOOK.md)
+- privacyと保存data: [SECURITY.md](SECURITY.md)
+- contribution: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-- 返信、作業メモ、最終報告は、ユーザーから別指定がない限り日本語で書いてください。
-- Node.js 20以上を使ってください。
-- 既存のユーザー変更を勝手に戻さないでください。作業中に未確認の差分を見つけた場合は、その差分を尊重して進めてください。
-- 本番サーバー向けの安全性が十分に整っているとは仮定しないでください。Discord権限、ロール付与、個人情報、DB変更に関わる作業では安全側に倒してください。
-- アプリの挙動やDiscord上の表示文を変える場合は、README、`docs/`、`SECURITY.md`、`CONTRIBUTING.md` との整合性を確認してください。
-- 変更は小さくまとめ、責務が近い既存モジュールへ寄せてください。新しい抽象化は、重複や複雑さを明確に減らす場合だけ追加してください。
+## Code boundaries
 
-## 現状の構成
+- config validationは`src/config.ts`、input normalizationは`src/domain/inputs.ts`へ置きます。
+- DB操作は`ApplicationRepository`へ寄せ、prepared statementを使い、user inputをSQLへ連結しません。
+- Discord interactionは`src/discord/handlers.ts`、display copyとcomponentは`src/discord/ui.ts`、custom IDは`src/customIds.ts`の既存責務を保ちます。
+- TypeScript strictを維持し、`any`やtype assertionで境界を隠しません。
+- schema変更は既存DBの起動互換、migration、backup、rollback、state transition testを伴います。
 
-- `src/config.ts`: `.env` から設定を読み、必須環境変数、Discord snowflake、CSVロールID、テスト用フラグ、SQLiteパスを検証します。
-- `src/db.ts`: `better-sqlite3` の接続、スキーマ作成、応募・プロフィール改訂・面接記録・合否記録の永続化を担当します。
-- `src/domain/inputs.ts`: 日付、必須/任意テキスト、面接推薦値を正規化します。ユーザー入力の解釈はまずここに集約してください。
-- `src/discord/handlers.ts`: Discord Interactionの実処理です。コマンド、ボタン、モーダル、DB更新、フォーラム投稿、面接ログ、ロール付与を扱います。
-- `src/discord/ui.ts`: Discordへ送るEmbed、ボタン、モーダル、表示ラベルを組み立てます。表示文言や画面構造は原則ここへ置いてください。
-- `src/commands.ts`: スラッシュコマンド定義です。変更時は登録手順とテストコマンドの扱いを確認してください。
-- `src/customIds.ts`: DiscordコンポーネントのCustom ID生成と解析です。ID形式を変える場合は既存Interactionとの互換性に注意してください。
-- `src/preflight.ts`: Discord側の起動前チェックです。権限、ロール、チャンネル、フォーラムタグの安全確認を増やす場合はここを使ってください。
-- `src/bootstrap-discord.ts`: テスト用のDiscordチャンネル、ロール、フォーラムタグ作成補助です。本番向けの安全策として扱わないでください。
-- `tests/`: Vitestのテストです。入力正規化、設定、コマンド、DB状態遷移、メッセージリンクの期待動作を確認します。
+## Privacy and Discord safety
 
-## 実装方針
+- `.env`、Bot token、SQLite/WAL/SHM、log、応募内容、面接memo、非公開IDをGit、Issue、screenshot、報告へ含めません。
+- error messageは必要最小限にし、token、応募内容、面接memo、内部IDを出しません。
+- staff判定、role付与、channel permission、forum tag、command登録はREADMEとRUNBOOKを確認し、実serverでの変更は明示依頼後だけ行います。
+- `TEST_ALLOW_ALL_STAFF=true`、`TEST_SKIP_ACCEPTED_ROLE=true`、`REGISTER_TEST_COMMANDS=true`をproduction安全策として扱いません。
+- `src/bootstrap-discord.ts`はtest環境補助です。本番setupや安全確認の代わりにしません。
+- role変更失敗時は`roleAction`と`manualNote`を残し、成功扱いにしません。
 
-- TypeScriptは `strict` 前提です。`any` や型アサーションで隠すより、型定義を足して境界を明確にしてください。
-- DB操作は `ApplicationRepository` に寄せ、SQLはプリペアドステートメントを使ってください。ユーザー入力をSQL文字列へ直接連結しないでください。
-- DBスキーマや保存データを増やす場合は、既存DBで起動できる形を優先してください。現状は本格的なマイグレーション機構がないため、既存テーブルの破壊的変更は避けてください。
-- Discord表示文、状態ラベル、Embed、Modal、Buttonの構成変更は `src/discord/ui.ts` を中心に行ってください。
-- スタッフ判定、合格ロール付与、チャンネル権限、フォーラムタグ、スラッシュコマンド登録に関わる変更は、READMEの「本番運用前に必ず確認すること」と `docs/RUNBOOK.md` を確認してください。
-- ユーザー入力の受け入れ形式を増やす場合は `src/domain/inputs.ts` に実装し、境界ケースをテストしてください。
-- エラー時はDiscord上で必要最小限の説明に留め、トークン、応募内容、面接メモ、非公開IDを含めないでください。
-
-## 日本語文言の扱い
-
-- Discord上の利用者向け文言は、自然な日本語で短く書いてください。
-- 既存の用語に合わせてください。例: `応募`, `面接記録`, `面接ログ`, `合否操作`, `保留`, `合格ロール`, `スタッフ`。
-- 操作に失敗した場合の文言は、原因の推測を断定しすぎず、次に確認する場所を示してください。
-- テスト用機能や危険な設定は、文言上も本番運用向けに見えないようにしてください。
-
-## 確認コマンド
-
-コード変更後は、原則として次を実行してください。
+## 検証
 
 ```bash
 npm test
 npm run build
 ```
 
-Discord権限、ロール、チャンネル、フォーラムタグ、実サーバー設定、環境変数の扱いに関わる変更では、必要に応じて次も実行してください。
+Discord権限や設定を触る変更だけ、秘密値を出さないtest serverで`npm run preflight`を追加します。`npm run deploy-commands`、bootstrap、実DB backup/restore、Bot起動は明示依頼なしに実行しません。
 
-```bash
-npm run preflight
-```
-
-`preflight` は実Discordサーバーと `.env` の設定を参照します。対象がテスト用環境か、秘密情報を出力・共有しない形で確認できるかを意識してください。
-
-スラッシュコマンドの定義を変更した場合は、`CLIENT_ID` と `GUILD_ID` が正しいこと、テスト用コマンドを登録してよい環境であることを確認してから、必要に応じて次を実行してください。
-
-```bash
-npm run deploy-commands
-```
-
-ドキュメントのみの変更では、内容確認を優先し、`npm test` / `npm run build` が不要ならその理由を最終報告に書いてください。
-
-## 秘密情報と応募データ
-
-次の情報をコミット、ログ出力、PR本文、Issue、スクリーンショット、最終報告に含めないでください。
-
-- `.env`
-- Botトークン
-- SQLite DB、初期値では `data/bot.sqlite`
-- `bot.sqlite-wal` と `bot.sqlite-shm`
-- ログファイル
-- 応募者の入力内容
-- 面接メモ
-- 公開すべきでないDiscordユーザーID、チャンネルID、ロールID
-
-ログやエラーを共有する必要がある場合は、秘密情報や個人に結びつく値をマスクしてください。
-
-## DB変更時
-
-DBスキーマや保存データを変更する場合は、次を確認してください。
-
-- 既存DBから起動できる互換性を保つこと。
-- 破壊的変更が避けられない場合は、復元手順と移行手順を文書化すること。
-- 追加または変更した保存項目を `SECURITY.md` に反映すること。
-- 状態遷移や内部構成に影響があれば `docs/ARCHITECTURE.md` を更新すること。
-- 新旧の期待動作をテストで確認すること。
-
-現状は本格的なマイグレーション機構がないため、既存テーブルの破壊的変更は避けてください。
-
-## Discord運用に関わる変更
-
-スタッフ判定、合格ロール付与、チャンネル権限、フォーラムタグ、スラッシュコマンド登録に関わる変更では、READMEの「本番運用前に必ず確認すること」と `docs/RUNBOOK.md` を確認してください。
-
-特に次のテスト用設定を本番向けの安全な挙動として扱わないでください。
-
-- `TEST_ALLOW_ALL_STAFF=true`
-- `TEST_SKIP_ACCEPTED_ROLE=true`
-- `REGISTER_TEST_COMMANDS=true`
-
-合否ロール変更を触る場合は、失敗時の `roleAction` と `manualNote` が運用者の手動確認につながるか確認してください。
-
-## ドキュメント更新の目安
-
-- 環境変数、セットアップ、実行手順を変えたら README と `.env.example` を確認してください。
-- 保存データ、個人情報、ログ、削除依頼、バックアップに関わる変更は `SECURITY.md` を確認してください。
-- モジュール責務、DBテーブル、状態遷移、データフローを変えたら `docs/ARCHITECTURE.md` を確認してください。
-- 起動前確認、Discord権限、障害時の切り分け、バックアップ/復元に関わる変更は `docs/RUNBOOK.md` を確認してください。
-- コントリビューション手順や確認コマンドを変えたら `CONTRIBUTING.md` を確認してください。
-
-## PRや最終報告に含める情報
-
-変更報告では、必要に応じて次を簡潔に書いてください。
-
-- 変更内容の要約
-- 実行した確認コマンド
-- Discord権限に影響があるか
-- DBスキーマや保存データに影響があるか
-- `preflight` が必要な変更なら、その結果
+変更に応じてREADME、`.env.example`、SECURITY、ARCHITECTURE、RUNBOOKを同期します。local test成功を実Discord運用の確認として扱いません。
